@@ -45,6 +45,11 @@ title similarity, location agreement and no salary conflict; union-find assigns 
 - LinkedIn: guest API fragments (`seeMoreJobPostings/search`, 10 cards, ~3 KB; `jobPosting/{id}`, ~7 KB) with no
   cookies. JobHunter's history showed LinkedIn throttles by IP (TLS resets, 429 on search), so IPs rotate per request.
 - Reed: no challenge; list pages carry structured cards in `__NEXT_DATA__`, details carry JSON-LD.
+- Every request rotates both the exit IP (proxy session) and the browser TLS profile (`IMPERSONATE_PROFILES`), and the
+  profile is logged per request so block rates can be compared per fingerprint. Blocks back off 20 s/40 s; a run stops
+  cleanly at its byte or time budget and the next run resumes from the least-recently crawled queries.
+- Not used: Indeed's internal GraphQL API (`apis.indeed.com/graphql`, needs Indeed's client key), CAPTCHA services,
+  accounts, or any proxy other than the one provided.
 
 ## Tradeoffs
 
