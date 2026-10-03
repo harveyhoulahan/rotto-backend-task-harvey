@@ -45,6 +45,7 @@ def main() -> int:
     ap.add_argument("--export-only", action="store_true", help="rewrite output files from the DB, no crawling")
     ap.add_argument("--sources", default=None, help="comma list, overrides SOURCES env")
     ap.add_argument("--allow-no-proxy", action="store_true", help="crawl from this machine's own IP")
+    ap.add_argument("--relink", action="store_true", help="recompute canonical ids over all live rows, no crawling")
     args = ap.parse_args()
 
     s = settings()
@@ -60,7 +61,13 @@ def main() -> int:
     sources = [x.strip() for x in (args.sources or ",".join(s.sources)).split(",") if x.strip()]
     stats: dict = {}
     status = "ok"
-    if not args.export_only:
+    if args.relink:
+        with store.conn.cursor() as cur:
+            cur.execute("UPDATE jobs SET canonical_job_id = id")
+        store.conn.commit()
+        dedupe.run(store, run_id, Embedder.from_env(), full=True)
+        status = "relink"
+    elif not args.export_only:
         proxy = load_proxy()
         if proxy is None and not args.allow_no_proxy:
             store.finish_run(run_id, datetime.now(timezone.utc), "no_proxy", {})

@@ -1,0 +1,24 @@
+{
+  "started_at": "2026-10-03T04:14:42.701673+00:00",
+  "finished_at": "2026-10-03T04:14:44.924688+00:00",
+  "requests_total": 0,
+  "requests_blocked": 0,
+  "requests_by_status": {},
+  "jobs_by_source": {
+    "indeed": 570,
+    "linkedin": 227,
+    "reed": 221
+  },
+  "duplicates_linked": 25,
+  "jobs_new": 0,
+  "jobs_removed": 0,
+  "jobs_changed": 0,
+  "estimated_cost_usd": 0.0,
+  "proxy_gb": 0.0,
+  "proxy_usd_per_gb_assumed": 8.0,
+  "distinct_canonical_jobs": 993,
+  "jobs_reappeared": 0,
+  "rows_exported": 1018,
+  "status": "relink",
+  "sources": {}
+}

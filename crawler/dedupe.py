@@ -17,7 +17,7 @@ from typing import Iterable
 _WORD = re.compile(r"[a-z0-9][a-z0-9+#.]*")
 _COMPANY_NOISE = re.compile(r"\b(ltd|limited|plc|llp|llc|inc|incorporated|group|holdings|uk|the|co|company|"
                             r"recruitment|recruiting|resourcing|consulting|solutions|services|international)\b")
-_TITLE_NOISE = re.compile(r"\b(m/f/d|f/m/x|urgent|hiring now|new|immediate start)\b|\(.*?\)")
+_TITLE_NOISE = re.compile(r"\b(m/f/d|f/m/x|urgent|hiring now|new|immediate start)\b")
 _STOP = frozenset("the and for with you our are will this that have from your work team can all more has been "
                   "being their they them its were was not but out job role who what when where how why should would "
                   "could may about into over under after before during between through per each any we us "
@@ -113,15 +113,32 @@ class UnionFind:
             self.parent[rb] = ra
 
 
-def _loc_tokens(row: dict) -> set[str]:
-    return {t for t in tokens(row.get("location")) if t not in ("united", "kingdom", "uk", "england", "scotland", "wales")}
+_LOC_GENERIC = frozenset("united kingdom uk england scotland wales northern ireland great britain greater area city "
+                         "county north south east west central upon on the and region metropolitan borough district".split())
+_POSTCODE = re.compile(r"^[a-z]{1,2}\d[a-z\d]?$|^\d[a-z]{2}$")
+
+
+_OUTWARD = re.compile(r"^[a-z]{1,2}\d[a-z\d]?$")
+
+
+def _loc_parts(row: dict) -> tuple[set[str], set[str], set[str]]:
+    """(town tokens from the first comma-separated part, all tokens, outward postcode codes)."""
+    loc = row.get("location") or ""
+    toks = tokens(loc)
+    clean = lambda s: {t for t in tokens(s) if t not in _LOC_GENERIC and not _POSTCODE.match(t)}  # noqa: E731
+    return clean(loc.split(",")[0]), clean(loc), {t for t in toks if _OUTWARD.match(t)}
 
 
 def _same_loc(a: dict, b: dict) -> bool | None:
-    la, lb = _loc_tokens(a), _loc_tokens(b)
-    if not la or not lb:
+    """None when either side has no usable location; True when the towns agree (or one town sits inside the
+    other's full location) and any postcode districts agree; False when towns or districts are known and differ."""
+    ta, fa, pa = _loc_parts(a)
+    tb, fb, pb = _loc_parts(b)
+    if pa and pb and not pa & pb:
+        return False
+    if not ta or not tb:
         return None
-    return bool(la & lb)
+    return bool(ta & tb) or ta <= fb or tb <= fa
 
 
 def _salary_conflict(a: dict, b: dict) -> bool:
@@ -155,26 +172,59 @@ def text_similarity(a: dict, b: dict) -> float:
     return cosine(va, vb)
 
 
+_QUALIFIERS = frozenset("snr jnr lead head principal trainee apprentice graduate day days night nights evening evenings "
+                        "weekend weekends morning mornings part full time temp temporary permanent contract enterprise "
+                        "smb mid market midmarket remote hybrid onsite shunter driver assistant manager director".split())
+
+
+_ROLE_NOUNS = frozenset("leader officer manager assistant executive director engineer developer analyst consultant "
+                        "coordinator administrator operative technician nurse teacher driver chef cleaner advisor adviser "
+                        "specialist associate supervisor partner apprentice intern trainee receptionist accountant architect "
+                        "designer scientist surveyor electrician plumber mechanic labourer porter barista waiter pharmacist "
+                        "dentist doctor solicitor paralegal lawyer recruiter agent clerk planner buyer controller handler "
+                        "practitioner therapist carer worker operator fitter welder inspector auditor "
+                        "kitchen bar floor waiting housekeeping reception warehouse sales marketing finance hr".split())
+
+
+def title_conflict(ta: str, tb: str) -> bool:
+    """A qualifier or number on one side only (shift, seniority, segment, level), or different role nouns,
+    means a different role, not a reworded copy."""
+    sa, sb = set(ta.split()), set(tb.split())
+    if any(t in _QUALIFIERS or t.isdigit() for t in sa ^ sb):
+        return True
+    ra, rb = sa & _ROLE_NOUNS, sb & _ROLE_NOUNS
+    return bool(ra and rb and not ra & rb)
+
+
+def title_similarity(ta: str, tb: str) -> float:
+    """Jaccard over role-bearing tokens: qualifiers and numbers are judged by title_conflict instead."""
+    sa, sb = set(ta.split()), set(tb.split())
+    if sa == sb:
+        return 1.0
+    core = lambda s: {t for t in s if t not in _QUALIFIERS and not t.isdigit()}  # noqa: E731
+    ca, cb = core(sa), core(sb)
+    return jaccard(ca, cb) if ca and cb else jaccard(sa, sb)
+
+
 def is_duplicate(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: float = 0.94,
-                 t_unknown_company: float = 0.90, title_floor: float = 0.5) -> bool:
-    if a["id"] == b["id"] or a.get("source") == b.get("source") and a["id"] == b["id"]:
+                 t_unknown_company: float = 0.90, title_floor: float = 0.6) -> bool:
+    if a["id"] == b["id"]:
         return False
     ca, cb = norm_company(a.get("company")), norm_company(b.get("company"))
     ta, tb = norm_title(a.get("title")), norm_title(b.get("title"))
-    title_sim = 1.0 if ta and ta == tb else jaccard(ta.split(), tb.split())
-    loc = _same_loc(a, b)
-    if _salary_conflict(a, b):
+    same_title = bool(ta) and set(ta.split()) == set(tb.split())
+    title_sim = title_similarity(ta, tb)
+    titles_ok = same_title or (title_sim >= title_floor and not title_conflict(ta, tb))
+    if not titles_ok or _salary_conflict(a, b) or _same_loc(a, b) is False:
         return False
-    sim = text_similarity(a, b)
     if not a.get("description") or not b.get("description"):
-        return bool(ca and ca == cb and title_sim >= 0.9 and loc is not False)
-    if loc is False and sim < 0.97:
-        return False
+        return bool(ca and ca == cb and same_title)
+    sim = text_similarity(a, b)
     if ca and cb and ca == cb:
-        return (sim >= t_same_company and title_sim >= title_floor) or sim >= 0.90 or (sim >= 0.80 and ta == tb)
+        return sim >= t_same_company or (sim >= 0.80 and same_title)
     if ca and cb:
-        return sim >= t_cross_company and title_sim >= 0.6 and loc is not False
-    return sim >= t_unknown_company and title_sim >= 0.6
+        return sim >= t_cross_company
+    return sim >= t_unknown_company
 
 
 def candidate_pairs(rows: list[dict], focus: set[str] | None = None, neighbours: dict[str, list[str]] | None = None):

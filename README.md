@@ -1,37 +1,59 @@
 # rotto-backend-task-harvey
 
-Python crawler for UK listings on Indeed UK, LinkedIn and Reed, stored in Postgres with
-cross-board dedupe, incremental reconciliation and evidence-based removal.
-
-## Run
+Python crawler for UK listings on Indeed UK, LinkedIn and Reed: Postgres storage, incremental
+reconciliation, evidence-based removal, cross-board dedupe with local embeddings.
 
 ```bash
-docker compose up -d        # Postgres
-make crawl                  # one incremental run; run again for the next
-make test                   # offline lifecycle fixture on an empty test DB
+docker compose up -d                     # Postgres
+make crawl                               # one incremental run; run again for the next
+make test                                # lifecycle fixture on an empty test DB
 FIXTURE_PATH=/path/to/file.json make test
 ```
 
-Proxy comes from `PROXY_URL` or `PROXY_HOST` / `PROXY_PORT` / `PROXY_USERNAME` / `PROXY_PASSWORD`
-(`.env` is read by compose). Each run rewrites `output/jobs.jsonl` and `output/report.json`.
+Proxy from `PROXY_URL` or `PROXY_HOST`/`PROXY_PORT`/`PROXY_USERNAME`/`PROXY_PASSWORD` (compose reads `.env`).
+Every run rewrites `output/jobs.jsonl` (all rows, removed included) and `output/report.json`.
 
 ## How it works
 
-`crawler/http.py` fetches with curl_cffi impersonating Chrome through the proxy, classifies every
-response (ok, blocked, not_found, empty, error) and logs each attempt to the `requests` table.
-`crawler/parse/*` turn pages into job dicts: Reed from JSON-LD, LinkedIn from the guest API
-fragments, Indeed from the embedded mosaic and `_initialData` JSON. `crawler/db.py` is the only
-writer: it inserts new ids, advances `last_seen_at`, updates content and `content_hash` when
-fields change, and sets `removed_at` only with evidence. `crawler/dedupe.py` links copies across
-boards with company blocking, title similarity and description simhash plus hashed-vector cosine.
+Fetch, parse and persist are separate. `crawler/http.py` is the only network code: curl_cffi with Chrome TLS
+impersonation through the proxy, one fresh residential IP per request, classified retries (block and TLS kill
+→ 20 s/40 s, other errors 5 s/10 s), every attempt logged to the `requests` table with status, bytes, latency,
+outcome and block reason. `crawler/parse/*` turn pages into job dicts. `crawler/db.py` is the only writer.
+`crawler/sources/*` hold each board's strategy and a shared loop: list pages → reconcile → due details →
+reconcile or removal evidence. Queries (town, big-city district, keyword) are scheduled least-recently-run first,
+and queries that keep finding nothing back off, so runs resume where the last one stopped.
 
-Refresh policy: a listing's detail page is fetched when it is new, when its list-page fields
-changed, when its last detail fetch is older than `DETAIL_REFRESH_DAYS` (3), or when a removed
-listing reappears. Rows unseen on list pages for `STALE_RECHECK_DAYS` (2) get a bounded detail
-re-check per run; a 404/410 or an explicit expired/closed page is removal evidence, a block or
-an empty search is not.
+Reconciliation: new id → insert with `first_seen_at = last_seen_at`; seen again → `last_seen_at` only; content
+differs → fields and `content_hash` update; reappearance → `removed_at` cleared, `first_seen_at` kept.
+Refresh policy: detail fetched when new, when list-page fields changed, when the last detail is older than
+`DETAIL_REFRESH_DAYS` (3), or on reappearance; rows unseen on list pages for `STALE_RECHECK_DAYS` (2) get a bounded
+detail re-check per run. Removal evidence only: Reed HTTP 410 / expired page, LinkedIn "No longer accepting
+applications" or 404, Indeed `expired` card flag. Blocks, empty searches and absence from search are never evidence.
 
-## Bot protection, tradeoffs, cost
+Dedupe (`crawler/dedupe.py`): candidates from shared normalised company, shared normalised title, simhash bands and
+nearest neighbours of a MiniLM sentence embedding (title + company + location + description, computed locally,
+no API). A pair links on embedding cosine (≥ 0.86 same company, ≥ 0.94 across companies for agency reposts),
+title similarity, location agreement and no salary conflict; union-find assigns the earliest-seen id as
+`canonical_job_id`. Runs incrementally over rows touched in the run.
 
-Filled in from the live runs: what passed on each board, what did not, cost per 1,000 pages
-from the request log.
+## Bot protection: what worked and what did not
+
+- Indeed: plain `requests` → 403 Cloudflare challenge every time. Chrome-impersonated TLS passes search pages.
+  Logged-out users get page 1 only (15 cards), `viewjob` and the homepage are login/challenge gated, so coverage
+  comes from thousands of town × keyword searches and descriptions come from `rpc/jobdescs?jks=` (15 per call),
+  which passes only with document-style headers: an `Accept: application/json` header triggers the challenge.
+- LinkedIn: guest API fragments (`seeMoreJobPostings/search`, 10 cards, ~3 KB; `jobPosting/{id}`, ~7 KB) with no
+  cookies. JobHunter's history showed LinkedIn throttles by IP (TLS resets, 429 on search), so IPs rotate per request.
+- Reed: no challenge; list pages carry structured cards in `__NEXT_DATA__`, details carry JSON-LD.
+
+## Tradeoffs
+
+Indeed volume is bounded by query breadth, not pages; descriptions cost one request per 15 jobs. Reed detail pages
+are the heaviest (~60 KB on the wire) but the only source of full text. Embeddings add a ~90 MB model to the image
+in exchange for catching reworded reposts that hashing misses. Byte counts are wire estimates when the server sends
+no content-length (compressed size estimated from the encoding).
+
+## Cost
+
+`estimated_cost_usd` = wire GB × `PROXY_USD_PER_GB` (default 8). Measured per 1,000 pages: Indeed search ≈ 95 MB,
+Reed ≈ 60 MB, LinkedIn ≈ 8 MB, i.e. roughly $0.76, $0.48 and $0.06 per 1,000 pages.

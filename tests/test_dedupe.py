@@ -50,10 +50,31 @@ def test_different_city_same_text_not_linked_unless_identical():
 
 
 def test_embeddings_drive_similarity_when_present():
-    a = row("linkedin:1", "Python Developer", "Acme", "Manchester", D1, 1, embedding=[1.0, 0.0])
-    b = row("reed:2", "Software Engineer Python", "Acme", "Manchester", D1_REWORDED, 2, embedding=[0.92, 0.39])
+    a = row("linkedin:1", "Senior Python Developer", "Acme", "Manchester", D1, 1, embedding=[1.0, 0.0])
+    b = row("reed:2", "Python Developer (Senior)", "Acme", "Manchester", D1_REWORDED, 2, embedding=[0.92, 0.39])
     assert dedupe.text_similarity(a, b) > 0.91
     assert dedupe.is_duplicate(a, b)
+    b["embedding"] = [0.6, 0.8]
+    assert not dedupe.is_duplicate(a, b)
+
+
+def test_template_postings_in_other_towns_or_roles_not_linked():
+    base = dict(company="Costa Coffee", desc=D2, seen=1)
+    rows = [row("reed:1", "Barista", "Costa Coffee", "Leeds, West Yorkshire", D2, 1),
+            row("reed:2", "Barista", "Costa Coffee", "Lichfield, Staffordshire", D2, 2),
+            row("reed:3", "Barista Maestro", "Costa Coffee", "Leeds, West Yorkshire", D2, 3),
+            row("linkedin:4", "Store Manager", "Savers", "Middlesbrough, England", D2, 1),
+            row("linkedin:5", "Assistant Manager", "Savers", "Middlesbrough, England", D2, 2),
+            row("indeed:6", "Production Operative - Day Shift", "Decora", "Lisburn BT28", D2, 1),
+            row("indeed:7", "Production Operative - Night Shift", "Decora", "Lisburn BT28", D2, 2),
+            row("indeed:8", "Census Test Field Team Leader (Household) - Cardiff", "Census Test", "Cardiff", D2, 1),
+            row("indeed:9", "Census Test Field Officer (Household) - Cardiff", "Census Test", "Cardiff", D2, 2),
+            row("reed:10", "Recruitment Consultant", "Reed", "Wolverhampton, West Midlands", D2, 1),
+            row("reed:11", "Recruitment Consultant", "Reed", "Leeds, West Yorkshire", D2, 2)]
+    assert dedupe.link(rows) == []
+    assert dedupe._same_loc({"location": "Stockton-on-Tees TS18 1AB"}, {"location": "Stockton-On-Tees, England, United Kingdom"})
+    assert dedupe._same_loc({"location": "Greater Bristol Area, United Kingdom"}, {"location": "Bristol"})
+    assert dedupe._same_loc({"location": "Bolton, Lancashire"}, {"location": "Appley Bridge, Lancashire"}) is False
 
 
 def test_incremental_grouping_keeps_existing_canonical():
