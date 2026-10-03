@@ -24,6 +24,7 @@ class Ctx:
     now: datetime
     s: Settings
     details_fetched: int = 0
+    workers: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
     stats: dict = field(default_factory=lambda: {
         "list_pages": 0, "cards": 0, "details": 0, "removed": 0, "skipped_non_uk": 0,
@@ -56,7 +57,7 @@ def needs_detail(state: dict | None, card: dict, now: datetime, refresh_days: fl
         return "reappeared"
     if state["detail_fetched_at"] is None:
         return "no detail yet"
-    if state["list_hash"] != list_hash(card):
+    if state["list_hash"] and state["list_hash"] != list_hash(card):
         return "list fields changed"
     if now - state["detail_fetched_at"] > timedelta(days=refresh_days):
         return "periodic refresh"
@@ -104,7 +105,7 @@ def fetch_detail(ctx: Ctx, card: dict, url: str, parse: Callable[[str], dict], *
         return "removed"
     if parsed["status"] != "ok":
         return "unknown"
-    job = dict(card)
+    job = dict(card, list_hash=list_hash(card) if card.get("title") else None)
     job.update({k: v for k, v in parsed["job"].items() if v is not None or k not in job})
     if card.get("_posted_exact") and card.get("posted_at"):
         job["posted_at"] = card["posted_at"]
@@ -124,7 +125,24 @@ def store_full(ctx: Ctx, job: dict) -> str:
     return "stored"
 
 
-def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[[dict], Callable[[str], dict]]) -> None:
+def head_check(ctx: Ctx, card: dict, url: str) -> str:
+    """HEAD a detail URL: 404/410 is removal evidence, 200 just refreshes last_seen_at. -> live | removed | blocked | error"""
+    if not ctx.budget_left():
+        return "budget"
+    r = ctx.fetcher.get(url, kind="recheck", method="HEAD")
+    jid = job_id(ctx.source, card["source_job_id"])
+    if r.outcome == "not_found":
+        if ctx.store.mark_removed(ctx.run_id, jid, ctx.now, f"http_{r.status} on HEAD of detail page"):
+            ctx.stats["removed"] += 1
+        return "removed"
+    if r.outcome != "ok":
+        return "blocked" if r.outcome == "blocked" else "error"
+    ctx.store.touch(jid, ctx.now)
+    return "live"
+
+
+def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[[dict], Callable[[str], dict]],
+                  *, head: bool = False) -> None:
     before = ctx.now - timedelta(days=ctx.s.stale_recheck_days)
     rows = ctx.store.stale_candidates(ctx.source, before, ctx.s.stale_recheck_per_source)
     if not rows:
@@ -135,7 +153,7 @@ def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[
         if not ctx.budget_left():
             break
         card = {"source": ctx.source, "source_job_id": row["source_job_id"], "url": row["url"]}
-        res = fetch_detail(ctx, card, url_for(card), parse_for(card), kind="recheck")
+        res = head_check(ctx, card, url_for(card)) if head else fetch_detail(ctx, card, url_for(card), parse_for(card), kind="recheck")
         outcomes[res] = outcomes.get(res, 0) + 1
         if res == "blocked":
             break
@@ -184,7 +202,7 @@ def run_details(ctx: Ctx, due: list[tuple[dict, str]], url_for: Callable[[dict],
             return "budget"
         return fetch_detail(ctx, card, url_for(card), parse_for(card))
 
-    with ThreadPoolExecutor(max_workers=ctx.s.workers) as pool:
+    with ThreadPoolExecutor(max_workers=ctx.workers or ctx.s.workers) as pool:
         for res in pool.map(one, cards):
             outcomes[res] = outcomes.get(res, 0) + 1
             blocks = blocks + 1 if res == "blocked" else 0

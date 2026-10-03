@@ -153,7 +153,7 @@ class Fetcher:
         return "ok", None
 
     def get(self, url: str, *, kind: str = "list", headers: dict | None = None,
-            retry_not_found: bool = False) -> Response:
+            retry_not_found: bool = False, method: str = "GET") -> Response:
         hdrs = dict(UK_HEADERS)
         if headers:
             hdrs.update(headers)
@@ -176,8 +176,8 @@ class Fetcher:
                 client, ephemeral = cffi_requests.Session(impersonate=profile, use_thread_local_curl=False), True
             try:
                 purl = self.proxy.url(tag) if self.proxy else None
-                r = client.get(url, headers=hdrs, proxies={"http": purl, "https": purl} if purl else None,
-                               timeout=self.s.request_timeout_s, allow_redirects=True)
+                r = client.request(method, url, headers=hdrs, proxies={"http": purl, "https": purl} if purl else None,
+                                   timeout=self.s.request_timeout_s, allow_redirects=True)
                 status = r.status_code
                 hdr = {k.lower(): v for k, v in r.headers.items()}
                 nbytes = _wire_bytes(client, r)
@@ -193,6 +193,8 @@ class Fetcher:
             latency = int((time.perf_counter() - t0) * 1000)
             self.budget.add(nbytes)
             outcome, reason = self.classify(status, text, hdr, final_url)
+            if method == "HEAD" and outcome == "empty":
+                outcome = "ok"
             if err:
                 outcome, reason = "error", _error_class(err)
             self._log({"run_id": self.run_id, "ts": datetime.now(timezone.utc), "source": self.source, "kind": kind,

@@ -287,7 +287,8 @@ class Store:
                            %(now)s, %(now)s, NULL, %(detail_fetched_at)s, %(list_hash)s, %(simhash)s)""",
                     {**{k: job.get(k) for k in CONTENT_FIELDS}, "id": jid, "source": job["source"],
                      "source_job_id": job["source_job_id"], "url": job["url"], "content_hash": ch,
-                     "now": now, "detail_fetched_at": now if full else None, "list_hash": list_hash(job),
+                     "now": now, "detail_fetched_at": now if full else None,
+                     "list_hash": job.get("list_hash") or list_hash(job),
                      "simhash": job.get("simhash")})
                 event = "new"
                 self._event(cur, run_id, jid, now, event, None)
@@ -295,7 +296,13 @@ class Store:
                 return event
 
             merged = dict(existing)
-            fields = CONTENT_FIELDS if full else LIST_FIELDS
+            card_hash = job.get("list_hash") or list_hash(job)
+            if full:
+                fields = CONTENT_FIELDS
+            elif existing["list_hash"] in (None, card_hash):
+                fields = []
+            else:
+                fields = LIST_FIELDS
             changed_fields = []
             for k in fields:
                 if k in job and _norm_value(job[k]) != _norm_value(existing.get(k)):
@@ -319,7 +326,8 @@ class Store:
                    WHERE id=%(id)s""",
                 {**{k: merged.get(k) for k in CONTENT_FIELDS}, "id": jid, "url": merged["url"],
                  "content_hash": new_hash, "now": now, "detail_fetched_at": now if full else None,
-                 "list_hash": list_hash(merged), "simhash": job.get("simhash"), "reappeared": reappeared,
+                 "list_hash": card_hash if (full or fields) else existing["list_hash"] or card_hash,
+                 "simhash": job.get("simhash"), "reappeared": reappeared,
                  "reembed": content_changed})
             if reappeared:
                 event = "reappeared"
@@ -333,6 +341,11 @@ class Store:
                 event = "seen"
             self.conn.commit()
             return event
+
+    def touch(self, jid: str, now: datetime) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute("UPDATE jobs SET last_seen_at=%s WHERE id=%s AND removed_at IS NULL", (now, jid))
+        self.conn.commit()
 
     def mark_removed(self, run_id: int, jid: str, now: datetime, evidence: str) -> bool:
         if not evidence:

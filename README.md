@@ -25,9 +25,10 @@ and queries that keep finding nothing back off, so runs resume where the last on
 
 Reconciliation: new id → insert with `first_seen_at = last_seen_at`; seen again → `last_seen_at` only; content
 differs → fields and `content_hash` update; reappearance → `removed_at` cleared, `first_seen_at` kept.
-Refresh policy: detail fetched when new, when list-page fields changed, when the last detail is older than
-`DETAIL_REFRESH_DAYS` (3), or on reappearance; rows unseen on list pages for `STALE_RECHECK_DAYS` (2) get a bounded
-detail re-check per run. Removal evidence only: Reed HTTP 410 / expired page, LinkedIn "No longer accepting
+Refresh policy: detail fetched when new, when the list card changed since it was last seen (card hash, so a card
+that phrases location differently from the detail page does not trigger endless re-fetches), when the last detail is
+older than `DETAIL_REFRESH_DAYS` (3), or on reappearance; rows unseen on list pages for `STALE_RECHECK_DAYS` (2) get
+a bounded re-check per run, by HEAD on Reed (410 = gone, ~1 KB instead of a 57 KB page). Removal evidence only: Reed HTTP 410 / expired page, LinkedIn "No longer accepting
 applications" or 404, Indeed `expired` card flag. Blocks, empty searches and absence from search are never evidence.
 
 Dedupe (`crawler/dedupe.py`): candidates from shared normalised company, shared normalised title, simhash bands and
@@ -46,7 +47,7 @@ title similarity, location agreement and no salary conflict; union-find assigns 
   cookies. JobHunter's history showed LinkedIn throttles by IP (TLS resets, 429 on search), so IPs rotate per request.
 - Reed: no challenge; list pages carry structured cards in `__NEXT_DATA__`, details carry JSON-LD.
 - Every request rotates both the exit IP (proxy session) and the browser TLS profile (`IMPERSONATE_PROFILES`), and the
-  profile is logged per request so block rates can be compared per fingerprint. Measured on Indeed: only the Chrome
+  profile is logged per request so block rates can be compared per fingerprint. Worker counts are per board (`WORKERS`, `WORKERS_<BOARD>`): LinkedIn's cheap fragments on fresh IPs run wider than Indeed's sticky sessions. Measured on Indeed: only the Chrome
   profile passes (the four others were challenged every time), and keeping one IP and cookie jar for ~12 requests per
   worker (`STICKY_REQUESTS_INDEED`) cut its block rate from ~9% to ~1%; LinkedIn and Reed sit at 0% on fresh IPs. Blocks back off 20 s/40 s; a run stops
   cleanly at its byte or time budget and the next run resumes from the least-recently crawled queries.

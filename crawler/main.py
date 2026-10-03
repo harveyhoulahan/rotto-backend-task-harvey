@@ -30,7 +30,8 @@ def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budg
                       log_path=os.path.join(log_dir, f"requests-{run_id}.jsonl"))
     fetcher.budget = Budget(int(budget.max_bytes * s.source_shares.get(name, 1 / len(SOURCES))), budget.max_seconds)
     fetcher.stop = stop
-    ctx = Ctx(source=name, store=store, fetcher=fetcher, run_id=run_id, now=now, s=s)
+    ctx = Ctx(source=name, store=store, fetcher=fetcher, run_id=run_id, now=now, s=s,
+              workers=int(os.getenv(f"WORKERS_{name.upper()}", s.workers)))
     try:
         module.crawl(ctx)
     except Exception as e:  # noqa: BLE001

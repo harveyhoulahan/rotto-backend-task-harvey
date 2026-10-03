@@ -36,6 +36,8 @@ services:
       MAX_RUN_MINUTES: ${MAX_RUN_MINUTES:-180}
       MAX_RUN_MB: ${MAX_RUN_MB:-1500}
       MAX_DETAILS_PER_SOURCE: ${MAX_DETAILS_PER_SOURCE:-2000}
+      WORKERS: ${WORKERS:-4}
+      WORKERS_LINKEDIN: ${WORKERS_LINKEDIN:-8}
       PYTHONUNBUFFERED: "1"
     volumes:
       - ./output:/app/output

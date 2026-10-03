@@ -9,7 +9,7 @@ from crawler.config import settings
 from crawler.db import Store
 from crawler.http import Budget, Response
 from crawler.lifecycle import test_dsn as resolve_test_dsn
-from crawler.sources.base import Ctx, fetch_detail, needs_detail, paginate, recheck_stale
+from crawler.sources.base import Ctx, fetch_detail, head_check, needs_detail, paginate, recheck_stale
 
 DSN = resolve_test_dsn(settings().database_url)
 NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
@@ -34,8 +34,8 @@ class FakeFetcher:
         self.stop = threading.Event()
         self.budget = Budget(10**9, 3600)
 
-    def get(self, url, kind="list", headers=None, retry_not_found=False):
-        self.calls.append(url)
+    def get(self, url, kind="list", headers=None, retry_not_found=False, method="GET"):
+        self.calls.append(f"{method} {url}" if method != "GET" else url)
         return self.responses.get(url, Response(url, 404, "", 0, 1, "not_found"))
 
     def rotate(self):
@@ -71,6 +71,8 @@ def test_needs_detail_policy():
     assert needs_detail(st, card(1), NOW, 3) == "list fields changed"
     from crawler.db import list_hash
     st["list_hash"] = list_hash(card(1))
+    assert needs_detail(st, card(1), NOW, 3) is None
+    st["list_hash"] = None
     assert needs_detail(st, card(1), NOW, 3) is None
     st["detail_fetched_at"] = NOW - timedelta(days=4)
     assert needs_detail(st, card(1), NOW, 3) == "periodic refresh"
@@ -114,3 +116,33 @@ def test_recheck_stale_uses_not_found_as_evidence(ctx):
     assert ctx.store.get("reed:1")["removed_at"] is not None
     assert ctx.store.get("reed:2")["removed_at"] is None
     assert ctx.store.get("reed:2")["last_seen_at"] == ctx.now
+
+
+def test_list_sighting_keeps_detail_values_when_card_unchanged(ctx):
+    url = "https://r/jobs/x/9"
+    ctx.fetcher.responses[url] = ok(url, DESC)
+    assert fetch_detail(ctx, card(9), url, parse_ok) == "stored"
+    row = ctx.store.get("reed:9")
+    assert row["location"] == "Leeds, West Yorkshire"
+    assert ctx.store.observe(ctx.run_id, card(9), NOW + timedelta(hours=1), full=False) == "seen"
+    row = ctx.store.get("reed:9")
+    assert row["location"] == "Leeds, West Yorkshire" and row["last_seen_at"] == NOW + timedelta(hours=1)
+    assert needs_detail(ctx.store.states("reed", ["9"])["reed:9"], card(9), NOW, 3) is None
+    assert ctx.store.observe(ctx.run_id, card(9, title="Senior Nurse 9"), NOW, full=False) == "changed"
+    assert needs_detail(ctx.store.states("reed", ["9"])["reed:9"], card(9), NOW, 3) == "list fields changed"
+
+
+def test_head_check_marks_gone_and_touches_live(ctx):
+    live, gone = "https://r/jobs/x/20", "https://r/jobs/x/21"
+    for u, i in ((live, 20), (gone, 21)):
+        ctx.fetcher.responses[u] = ok(u, DESC)
+        assert fetch_detail(ctx, card(i), u, parse_ok) == "stored"
+    ctx.fetcher.responses[live] = Response(live, 200, "", 0, 1, "ok")
+    ctx.fetcher.responses[gone] = Response(gone, 410, "", 0, 1, "not_found")
+    later = NOW + timedelta(days=3)
+    ctx.now = later
+    assert head_check(ctx, card(20), live) == "live"
+    assert head_check(ctx, card(21), gone) == "removed"
+    assert ctx.store.get("reed:20")["last_seen_at"] == later and ctx.store.get("reed:20")["removed_at"] is None
+    assert ctx.store.get("reed:21")["removed_at"] == later
+    assert ctx.fetcher.calls[-2:] == [f"HEAD {live}", f"HEAD {gone}"]

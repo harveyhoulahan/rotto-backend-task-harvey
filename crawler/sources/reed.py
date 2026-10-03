@@ -1,5 +1,5 @@
 """Reed: town list pages newest first, then Reed's own sitemap of keyword-by-location searches (tens of
-thousands of URLs, refreshed weekly), then detail pages."""
+thousands of URLs, refreshed weekly), then detail pages. Stale rows are re-checked with HEAD (410 = gone)."""
 from __future__ import annotations
 
 import html
@@ -85,4 +85,4 @@ def crawl(ctx: Ctx) -> None:
         ctx.log(f"{base.replace(P.BASE + '/jobs/', '')[:60]}: {len(due)} details due")
         run_details(ctx, due, detail_url, parse)
         ctx.store.mark_query("reed", base, ctx.now, sum(1 for _, r in due if r == "new"))
-    recheck_stale(ctx, detail_url, parse)
+    recheck_stale(ctx, detail_url, parse, head=True)

@@ -7,6 +7,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
+from ..db import list_hash
 from ..parse import indeed as P
 from .base import Ctx, reconcile_cards, store_full
 from .queries import CITIES, KEYWORDS, UK_TOWNS
@@ -96,7 +97,7 @@ def _fetch_descriptions(ctx: Ctx, due: dict[str, dict], pool: ThreadPoolExecutor
             desc = descs.get(jk)
             if card and desc:
                 ctx.stats["details"] += 1
-                job = {**card, "description": desc}
+                job = {**card, "description": desc, "list_hash": list_hash(card)}
                 footer = P.footer_fields(desc)
                 if job.get("work_type") is None and footer.get("work_type"):
                     job["work_type"] = footer["work_type"]
