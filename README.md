@@ -34,8 +34,10 @@ applications" or 404, Indeed `expired` card flag. Blocks, empty searches and abs
 Dedupe (`crawler/dedupe.py`): candidates from shared normalised company, shared normalised title, simhash bands and
 nearest neighbours of a MiniLM sentence embedding (title + company + location + description, computed locally,
 no API). A pair links on embedding cosine (≥ 0.86 same company, ≥ 0.94 across companies for agency reposts),
-title similarity, location agreement and no salary conflict; union-find assigns the earliest-seen id as
-`canonical_job_id`. Runs incrementally over rows touched in the run.
+title similarity (≥ 0.7 over role words), location agreement (postcode districts, nations and towns; a generic
+"United Kingdom" listing matches a town only when its own text names it) and no salary conflict. Any grade or shift
+word on one side only (senior, graduate, maestro, part time, nights) is a different vacancy however similar the text.
+Union-find assigns the earliest-seen id as `canonical_job_id`. Runs incrementally over rows touched in the run.
 
 ## Bot protection: what worked and what did not
 

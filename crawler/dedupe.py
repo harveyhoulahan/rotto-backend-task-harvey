@@ -124,6 +124,7 @@ _NATION_TOWNS = {
     "ireland": frozenset("belfast derry londonderry lisburn newry armagh bangor craigavon ballymena newtownabbey".split()),
 }
 _NATION_OF = {t: n for n, ts in _NATION_TOWNS.items() for t in ts}
+_REMOTE = re.compile(r"\b(remote|home[- ]based|work from home|wfh|nationwide|anywhere in the uk|across the uk|multiple locations)\b")
 _ENGLISH_TOWNS = frozenset("london manchester birmingham leeds liverpool sheffield bristol newcastle nottingham leicester "
                            "coventry bradford southampton portsmouth plymouth reading brighton oxford cambridge york derby "
                            "stoke wolverhampton sunderland norwich exeter hull milton keynes luton bolton bournemouth "
@@ -154,14 +155,27 @@ def _same_loc(a: dict, b: dict) -> bool | None:
     if _nation_conflict(a, tb) or _nation_conflict(b, ta):
         return False
     if not ta or not tb:
-        return None
+        return _town_in_text(a, tb) if tb else _town_in_text(b, ta) if ta else None
     return bool(ta & tb) or ta <= fb or tb <= fa
+
+
+def _town_in_text(generic: dict, towns: set[str]) -> bool | None:
+    """A listing with no town of its own matches a town elsewhere only if its text names that town or says the role
+    is remote or nationwide; a multi-site employer's generic advert is otherwise a different workplace."""
+    text = (generic.get("description") or "").lower()
+    if not text:
+        return None
+    if _REMOTE.search(text):
+        return None
+    return bool(towns & set(re.findall(r"[a-z]+", text)))
 
 
 def _nation_conflict(row: dict, other_towns: set[str]) -> bool:
     """One side names a nation (Scotland, Wales, Northern Ireland) and the other a known town outside it."""
     words = set(tokens(row.get("location")))
     nations = {n for n in _NATION_TOWNS if n in words} - ({"ireland"} if "northern" not in words else set())
+    if "england" in words:
+        nations.add("england")
     if not nations or not other_towns:
         return False
     known = {_NATION_OF.get(t, "england") for t in other_towns if t in _NATION_OF or t in _ENGLISH_TOWNS}
@@ -214,14 +228,14 @@ _ROLE_NOUNS = frozenset("leader officer manager assistant executive director eng
 
 
 _HARD_QUALIFIERS = frozenset("day days night nights evening evenings weekend weekends morning mornings "
-                             "snr lead head principal staff".split())
+                             "snr jnr lead head principal staff maestro apprentice part full".split())
 
 
 def title_conflict(ta: str, tb: str, strict: bool = True) -> bool:
     """A qualifier or number on one side only (shift, seniority, segment, level), or different role nouns, means a
     different role, not a reworded copy. With strict=False only shifts, seniority, numbers and role nouns count, for
-    pairs whose descriptions are near-identical (so part/full time, remote/hybrid or trainee wording may differ,
-    but senior/staff/lead/head/principal never do: those are different vacancies)."""
+    pairs whose descriptions are near-identical (so part/full time or remote/hybrid wording may differ, but any
+    grade word never does: those are different vacancies)."""
     sa, sb = set(ta.split()), set(tb.split())
     quals = _QUALIFIERS if strict else _HARD_QUALIFIERS
     if any(t in quals or t.isdigit() for t in sa ^ sb):
@@ -241,7 +255,7 @@ def title_similarity(ta: str, tb: str) -> float:
 
 
 def decide(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: float = 0.94,
-           t_unknown_company: float = 0.90, title_floor: float = 0.6) -> dict | None:
+           t_unknown_company: float = 0.90, title_floor: float = 0.7) -> dict | None:
     """Evidence dict {sim, title_sim, rule} when a and b are the same job, else None."""
     if a["id"] == b["id"]:
         return None
@@ -256,8 +270,7 @@ def decide(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: f
             if ca and ca == cb and same_title else None
     sim = text_similarity(a, b)
     near_identical = sim >= 0.95 and bool(ca) and ca == cb
-    floor = min(title_floor, 0.5) if near_identical else title_floor
-    titles_ok = same_title or (title_sim >= floor and not title_conflict(ta, tb, strict=not near_identical))
+    titles_ok = same_title or (title_sim >= title_floor and not title_conflict(ta, tb, strict=not near_identical))
     if not titles_ok:
         return None
     ev = {"sim": round(sim, 4), "title_sim": round(title_sim, 3)}

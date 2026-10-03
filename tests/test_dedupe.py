@@ -84,19 +84,36 @@ def test_incremental_grouping_keeps_existing_canonical():
     assert changes == [("reed:9", "indeed:5")]
 
 
-def test_near_identical_text_tolerates_seniority_wording():
+def test_grade_words_separate_vacancies_even_with_identical_text():
     a = row("reed:1", "Data Analyst Associate - no experience necessary", "Newto Training", "United Kingdom", D1, 1, embedding=[1.0, 0.0])
     b = row("reed:2", "Trainee Data Analyst Associate", "Newto Training", "United Kingdom", D1, 2, embedding=[0.99, 0.14])
-    assert dedupe.is_duplicate(a, b)
-    b["title"] = "Trainee Data Analyst Associate - Night Shift"
     assert not dedupe.is_duplicate(a, b)
+    b["title"] = "Data Analyst Associate - no experience needed (Remote)"
+    assert dedupe.is_duplicate(a, b)
+    b["title"] = "Data Analyst Associate - Night Shift"
+    assert not dedupe.is_duplicate(a, b)
+
+
+def test_generic_location_matches_a_town_only_when_its_text_names_it():
+    from crawler.dedupe import _same_loc
+    desc_pbo = "Cleaner required for a client site in Peterborough. Early shifts."
+    desc_remote = "Cleaner roles available nationwide, multiple locations across the UK."
+    assert _same_loc({"location": "United Kingdom", "description": desc_pbo}, {"location": "Peterborough"}) is True
+    assert _same_loc({"location": "United Kingdom", "description": desc_pbo}, {"location": "Birmingham"}) is False
+    assert _same_loc({"location": "England", "description": desc_remote}, {"location": "Birmingham"}) is None
+    assert _same_loc({"location": "Glasgow"}, {"location": "England", "description": "x"}) is False
+    c = row("indeed:1", "Cleaner", "SBFM", "United Kingdom", desc_pbo * 5, 1, embedding=[1.0, 0.0])
+    d = row("indeed:2", "Cleaner", "SBFM", "Birmingham", desc_pbo * 5, 2, embedding=[1.0, 0.0])
+    assert not dedupe.is_duplicate(c, d)
+    d["location"] = "Peterborough"
+    assert dedupe.is_duplicate(c, d)
 
 
 def test_identical_text_does_not_link_unrelated_titles():
     a = row("reed:1", "Project Management Career Starter", "Newto Training", "United Kingdom", D1, 1, embedding=[1.0, 0.0])
     b = row("reed:2", "Graduate Project Manager", "Newto Training", "United Kingdom", D1, 2, embedding=[0.99, 0.1])
     assert not dedupe.is_duplicate(a, b)
-    b["title"] = "Graduate Project Management Career Starter"
+    b["title"] = "Project Management Career Starter (Remote)"
     assert dedupe.is_duplicate(a, b)
     b["title"] = "Bar staff"
     a["title"] = "Kitchen staff"
