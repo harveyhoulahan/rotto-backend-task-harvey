@@ -247,6 +247,11 @@ class Store:
             return r["last_run_at"] + timedelta(hours=min(6 * r["zero_streak"], 72)), pos[q]
         return sorted(queries, key=due)
 
+    def has_run(self, source: str, query: str) -> bool:
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM query_state WHERE source=%s AND query=%s AND runs > 0", (source, query))
+            return cur.fetchone() is not None
+
     def mark_query(self, source: str, query: str, now: datetime, new: int) -> None:
         with self.conn.cursor() as cur:
             cur.execute("""INSERT INTO query_state (source, query, last_run_at, last_new, runs, zero_streak)

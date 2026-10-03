@@ -37,7 +37,7 @@ def crawl(ctx: Ctx) -> None:
             break
         loc, kw = q.split("|", 1)
         due = paginate(ctx, lambda p, loc=loc, kw=kw: search_url(loc, kw, p), P.parse_search,
-                       max_pages=min(ctx.s.max_list_pages_per_query, 100), stop_when_known=True)
+                       max_pages=100, stop_when_known=ctx.store.has_run("linkedin", q))
         ctx.log(f"{loc} / '{kw}': {len(due)} details due")
         run_details(ctx, due, detail_url, parse)
         ctx.store.mark_query("linkedin", q, ctx.now, sum(1 for _, r in due if r == "new"))

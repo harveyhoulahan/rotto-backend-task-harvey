@@ -66,6 +66,7 @@ def test_query_scheduler_backs_off_unproductive_queries(store):
     store.mark_query("reed", "a", NOW, new=0)
     store.mark_query("reed", "b", NOW, new=5)
     assert store.order_queries("reed", qs) == ["c", "b", "a"]
+    assert store.has_run("reed", "a") and not store.has_run("reed", "c")
     store.mark_query("reed", "a", NOW + timedelta(hours=1), new=0)
     with store.conn.cursor() as cur:
         cur.execute("SELECT zero_streak, runs FROM query_state WHERE source='reed' AND query='a'")

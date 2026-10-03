@@ -80,7 +80,8 @@ def crawl(ctx: Ctx) -> None:
     for base in ctx.store.order_queries("reed", queries):
         if not ctx.budget_left():
             break
-        due = paginate(ctx, lambda p, b=base: page_url(b, p), P.parse_list, max_pages=depth, stop_when_known=True)
+        due = paginate(ctx, lambda p, b=base: page_url(b, p), P.parse_list, max_pages=depth,
+                       stop_when_known=ctx.store.has_run("reed", base))
         ctx.log(f"{base.replace(P.BASE + '/jobs/', '')[:60]}: {len(due)} details due")
         run_details(ctx, due, detail_url, parse)
         ctx.store.mark_query("reed", base, ctx.now, sum(1 for _, r in due if r == "new"))
