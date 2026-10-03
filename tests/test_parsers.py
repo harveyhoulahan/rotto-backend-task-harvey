@@ -128,6 +128,19 @@ def test_reed_detail_jsonld():
     assert j["_remote"] is False
 
 
+def test_reed_sitemap_search_urls():
+    from crawler.sources.reed import page_url, sitemap_search_urls
+    xml = """<urlset><url><loc>https://www.reed.co.uk/jobs/1st-line-support-jobs?keywords=1st%20line%20support</loc></url>
+    <url><loc>https://www.reed.co.uk/jobs/1st-line-support-jobs-in-leeds?locationid=1&amp;keywords=1st%20line%20support</loc></url>
+    <url><loc>https://www.reed.co.uk/jobs/1st-line-support-jobs-in-leeds?locationid=1&amp;keywords=1st%20line%20support</loc></url>
+    <url><loc>https://www.reed.co.uk/location/east-anglia</loc></url></urlset>"""
+    urls = sitemap_search_urls(xml)
+    assert urls == ["https://www.reed.co.uk/jobs/1st-line-support-jobs?keywords=1st%20line%20support",
+                    "https://www.reed.co.uk/jobs/1st-line-support-jobs-in-leeds?locationid=1&keywords=1st%20line%20support"]
+    assert page_url(urls[1], 2).endswith("&sortby=DisplayDate&pageno=3")
+    assert page_url("https://www.reed.co.uk/jobs/jobs-in-leeds", 0) == "https://www.reed.co.uk/jobs/jobs-in-leeds?sortby=DisplayDate"
+
+
 def test_reed_list_links_fallback():
     cards = reed.parse_list(REED_DETAIL)
     assert cards and cards[0]["source_job_id"] == "101" and cards[0]["title"] == "Senior Python Developer"

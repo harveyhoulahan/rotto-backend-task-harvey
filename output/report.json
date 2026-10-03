@@ -1,92 +1,24 @@
 {
-  "started_at": "2026-10-03T04:27:26.351652+00:00",
-  "finished_at": "2026-10-03T04:29:47.880853+00:00",
-  "requests_total": 180,
-  "requests_blocked": 7,
-  "requests_by_status": {
-    "200": 173,
-    "403": 7
-  },
+  "started_at": "2026-10-03T04:45:35.402246+00:00",
+  "finished_at": "2026-10-03T04:46:07.030559+00:00",
+  "requests_total": 0,
+  "requests_blocked": 0,
+  "requests_by_status": {},
   "jobs_by_source": {
-    "indeed": 157,
-    "linkedin": 43,
-    "reed": 7
+    "linkedin": 923,
+    "reed": 1747,
+    "indeed": 2751
   },
-  "duplicates_linked": 3,
-  "jobs_new": 207,
+  "duplicates_linked": 248,
+  "jobs_new": 0,
   "jobs_removed": 0,
   "jobs_changed": 0,
-  "estimated_cost_usd": 0.0771,
-  "proxy_gb": 0.0096,
+  "estimated_cost_usd": 0.0,
+  "proxy_gb": 0.0,
   "proxy_usd_per_gb_assumed": 8.0,
-  "distinct_canonical_jobs": 204,
+  "distinct_canonical_jobs": 5173,
   "jobs_reappeared": 0,
-  "rows_exported": 207,
-  "status": "stopped: time budget",
-  "sources": {
-    "reed": {
-      "list_pages": 40,
-      "cards": 1010,
-      "details": 8,
-      "removed": 0,
-      "skipped_non_uk": 1,
-      "events": {
-        "new": 7
-      },
-      "stop_reason": "time budget",
-      "non_uk_samples": [
-        "Enfield, Middlesex"
-      ]
-    },
-    "linkedin": {
-      "list_pages": 40,
-      "cards": 397,
-      "details": 43,
-      "removed": 0,
-      "skipped_non_uk": 0,
-      "events": {
-        "new": 43
-      },
-      "stop_reason": "detail cap"
-    },
-    "indeed": {
-      "list_pages": 30,
-      "cards": 405,
-      "details": 218,
-      "removed": 0,
-      "skipped_non_uk": 61,
-      "events": {
-        "new": 157,
-        "seen": 3
-      },
-      "stop_reason": "time budget",
-      "non_uk_samples": [
-        "Enfield EN1",
-        "Dartford",
-        "Leatherhead",
-        "Dartford",
-        "Sutton",
-        "Haringey",
-        "Twickenham",
-        "Wythenshawe",
-        "Winwick",
-        "Leyland",
-        "Denton",
-        "Crumpsall M8",
-        "Trafford",
-        "Didsbury M20",
-        "Chadderton",
-        "Bilston",
-        "Warwick",
-        "Leamington Spa",
-        "Warwick",
-        "Warwick",
-        "Solihull",
-        "Ripon",
-        "Otley",
-        "Skipton",
-        "Johnstone"
-      ]
-    }
-  }
+  "rows_exported": 5420,
+  "status": "relink",
+  "sources": {}
 }
