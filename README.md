@@ -71,7 +71,7 @@ Indeed volume is bounded by query breadth, not pages; descriptions cost one requ
 are the heaviest (~60 KB on the wire) but the only source of full text. Embeddings add a ~90 MB model to the image
 in exchange for catching reworded reposts that hashing misses. Byte counts are exact: libcurl's debug callback counts request and response headers, the compressed body and TLS
 records through the proxy, so a 3 KB LinkedIn fragment is booked at its real ~10 KB (headers are 5 KB) plus ~7 KB of
-TLS handshake on a fresh connection, which is why LinkedIn reuses a connection for 8 requests (`STICKY_REQUESTS_LINKEDIN`).
+TLS handshake on a fresh connection, which is why LinkedIn reuses a connection for 5 requests (`STICKY_REQUESTS_LINKEDIN`): measured over 13k requests, the 6th request on one connection is throttled with 429 9.7% of the time and every other position under 0.3%.
 
 `requests_blocked` counts every blocked attempt; `requests_failed` counts URLs still blocked or erroring after
 retries, which is what actually cost coverage.
