@@ -1,24 +1,64 @@
 {
-  "started_at": "2026-10-03T04:45:35.402246+00:00",
-  "finished_at": "2026-10-03T04:46:07.030559+00:00",
-  "requests_total": 0,
-  "requests_blocked": 0,
-  "requests_by_status": {},
-  "jobs_by_source": {
-    "linkedin": 923,
-    "reed": 1747,
-    "indeed": 2751
+  "started_at": "2026-10-03T05:07:49.141513+00:00",
+  "finished_at": "2026-10-03T05:09:05.381117+00:00",
+  "requests_total": 85,
+  "requests_blocked": 4,
+  "requests_by_status": {
+    "200": 81,
+    "403": 4
   },
-  "duplicates_linked": 248,
-  "jobs_new": 0,
+  "jobs_by_source": {
+    "indeed": 4485,
+    "linkedin": 991,
+    "reed": 2459
+  },
+  "duplicates_linked": 373,
+  "jobs_new": 175,
   "jobs_removed": 0,
-  "jobs_changed": 0,
-  "estimated_cost_usd": 0.0,
-  "proxy_gb": 0.0,
+  "jobs_changed": 22,
+  "estimated_cost_usd": 0.1268,
+  "proxy_gb": 0.0159,
   "proxy_usd_per_gb_assumed": 8.0,
-  "distinct_canonical_jobs": 5173,
+  "distinct_canonical_jobs": 7562,
   "jobs_reappeared": 0,
-  "rows_exported": 5420,
-  "status": "relink",
-  "sources": {}
+  "rows_exported": 7935,
+  "status": "interrupted",
+  "sources": {
+    "reed": {
+      "list_pages": 10,
+      "cards": 259,
+      "details": 4,
+      "removed": 0,
+      "skipped_non_uk": 0,
+      "events": {
+        "changed": 24,
+        "seen": 45,
+        "new": 1
+      },
+      "stop_reason": "stopped"
+    },
+    "linkedin": {
+      "list_pages": 18,
+      "cards": 180,
+      "details": 0,
+      "removed": 0,
+      "skipped_non_uk": 0,
+      "events": {
+        "seen": 180
+      },
+      "stop_reason": "stopped"
+    },
+    "indeed": {
+      "list_pages": 32,
+      "cards": 433,
+      "details": 174,
+      "removed": 0,
+      "skipped_non_uk": 0,
+      "events": {
+        "seen": 106,
+        "new": 174
+      },
+      "stop_reason": "stopped"
+    }
+  }
 }

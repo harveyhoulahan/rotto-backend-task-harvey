@@ -80,6 +80,8 @@ class Fetcher:
         self._session = cffi_requests.Session(impersonate=impersonate, use_thread_local_curl=False) if sticky else None
         self._log_path = log_path
         self.stop = threading.Event()
+        per_source = os.getenv(f"IMPERSONATE_PROFILES_{source.upper()}", "")
+        self.profiles = [p.strip() for p in per_source.split(",") if p.strip()] or PROFILES
 
     @staticmethod
     def _new_tag() -> str:
@@ -148,7 +150,7 @@ class Fetcher:
             t0 = time.perf_counter()
             status = None
             text, nbytes, hdr, final_url, err = "", 0, {}, None, None
-            profile = self.impersonate if self._session is not None else random.choice(PROFILES)
+            profile = self.impersonate if self._session is not None else random.choice(self.profiles)
             try:
                 client = self._session or cffi_requests.Session(impersonate=profile, use_thread_local_curl=False)
                 r = client.get(url, headers=hdrs, proxies=self._proxies(), timeout=self.s.request_timeout_s,
