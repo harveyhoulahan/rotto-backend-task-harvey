@@ -106,6 +106,17 @@ def test_indeed_search_mosaic():
     assert c["company_logo_url"].endswith("x.png")
 
 
+def test_indeed_salary_sentinels_and_footer():
+    assert indeed._salary_from_extracted({"min": 35000, "max": -1, "type": "YEARLY"}) == (Decimal("35000"), None, "year")
+    assert indeed._salary_from_extracted({"min": 0, "max": 14.36, "type": "HOURLY"}) == (None, Decimal("14.36"), "hour")
+    assert indeed._salary_from_extracted({"min": 0, "max": 0, "type": "HOURLY"}) == (None, None, None)
+    f = indeed.footer_fields("Great role.\n\nJob Types: Part-time, Permanent\n\nPay: £12.88 per hour\n\nWork Location: In person")
+    assert f == {"work_type": "part time", "salary_min": Decimal("12.88"), "salary_max": Decimal("12.88"), "salary_period": "hour"}
+    assert indeed.footer_fields("Job Type: Permanent\n\nPay: Up to £30,000.00 per year") == {
+        "work_type": None, "salary_min": None, "salary_max": Decimal("30000.00"), "salary_period": "year"}
+    assert indeed.footer_fields("no footer here") == {}
+
+
 def test_indeed_viewjob_and_expired():
     r = indeed.parse_viewjob(INDEED_VIEW, "a1b2c3d4e5f60718", NOW)
     assert r["status"] == "ok"

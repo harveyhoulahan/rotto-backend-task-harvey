@@ -96,6 +96,12 @@ def _fetch_descriptions(ctx: Ctx, due: dict[str, dict], pool: ThreadPoolExecutor
             desc = descs.get(jk)
             if card and desc:
                 ctx.stats["details"] += 1
-                store_full(ctx, {**card, "description": desc})
+                job = {**card, "description": desc}
+                footer = P.footer_fields(desc)
+                if job.get("work_type") is None and footer.get("work_type"):
+                    job["work_type"] = footer["work_type"]
+                if job.get("salary_min") is None and job.get("salary_max") is None and "salary_min" in footer:
+                    job.update(salary_min=footer["salary_min"], salary_max=footer["salary_max"], salary_period=footer["salary_period"])
+                store_full(ctx, job)
             elif card:
                 ctx.stats["desc_missing"] = ctx.stats.get("desc_missing", 0) + 1

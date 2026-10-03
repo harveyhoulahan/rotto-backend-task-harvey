@@ -66,9 +66,32 @@ def _salary_from_extracted(ex: dict | None) -> tuple[Decimal | None, Decimal | N
         hi = Decimal(str(hi)) if hi not in (None, "") else None
     except Exception:
         return None, None, None
+    lo = lo if lo is not None and lo > 0 else None
+    hi = hi if hi is not None and hi > 0 else None
     if lo is None and hi is None:
         return None, None, None
     return lo, hi, period
+
+
+_FOOTER_TYPE = re.compile(r"(?:^|\n)Job Types?:\s*([^\n]+)", re.I)
+_FOOTER_PAY = re.compile(r"(?:^|\n)(?:Pay|Salary):\s*([^\n]+)", re.I)
+
+
+def footer_fields(description: str | None) -> dict:
+    """Indeed appends the employer's structured 'Job Type:' and 'Pay:' lines to hosted descriptions; use them
+    only to fill fields the card left empty."""
+    out: dict = {}
+    if not description:
+        return out
+    m = _FOOTER_TYPE.search(description)
+    if m:
+        out["work_type"] = normalise_work_type(*re.split(r"[,/|]| or ", m.group(1)))
+    m = _FOOTER_PAY.search(description)
+    if m:
+        lo, hi, per = parse_salary(m.group(1))
+        if lo is not None or hi is not None:
+            out.update(salary_min=lo, salary_max=hi, salary_period=per)
+    return out
 
 
 def parse_search(html: str, now: datetime) -> list[dict]:
