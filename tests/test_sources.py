@@ -146,3 +146,12 @@ def test_head_check_marks_gone_and_touches_live(ctx):
     assert ctx.store.get("reed:20")["last_seen_at"] == later and ctx.store.get("reed:20")["removed_at"] is None
     assert ctx.store.get("reed:21")["removed_at"] == later
     assert ctx.fetcher.calls[-2:] == [f"HEAD {live}", f"HEAD {gone}"]
+
+
+def test_paginate_parallel_keeps_page_order_and_stops_at_empty_page(ctx):
+    ctx.fetcher.responses = {f"list?p={p}": ok(f"list?p={p}", f"p{p}") for p in range(6)}
+    pages = {f"p{p}": [card(10 + p)] for p in range(4)}
+    due = paginate(ctx, lambda p: f"list?p={p}", lambda html: pages.get(html, []), max_pages=20, parallel=4)
+    assert [c["source_job_id"] for c, _ in due] == ["10", "11", "12", "13"]
+    assert set(ctx.fetcher.calls) <= {f"list?p={p}" for p in range(8)}
+    assert ctx.stats["list_pages"] <= 8

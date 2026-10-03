@@ -32,7 +32,8 @@ def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budg
     fetcher.stop = stop
     ctx = Ctx(source=name, store=store, fetcher=fetcher, run_id=run_id, now=now, s=s,
               workers=int(os.getenv(f"WORKERS_{name.upper()}", s.workers)),
-              max_details=int(os.getenv(f"MAX_DETAILS_{name.upper()}", s.max_details_per_source)))
+              max_details=int(os.getenv(f"MAX_DETAILS_{name.upper()}", s.max_details_per_source)),
+              stale_recheck=int(os.getenv(f"STALE_RECHECK_{name.upper()}", s.stale_recheck_per_source)))
     try:
         module.crawl(ctx)
     except Exception as e:  # noqa: BLE001

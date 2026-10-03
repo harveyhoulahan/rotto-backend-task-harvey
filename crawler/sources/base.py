@@ -26,6 +26,7 @@ class Ctx:
     details_fetched: int = 0
     workers: int = 0
     max_details: int = 0
+    stale_recheck: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
     stats: dict = field(default_factory=lambda: {
         "list_pages": 0, "cards": 0, "details": 0, "removed": 0, "skipped_non_uk": 0,
@@ -145,7 +146,7 @@ def head_check(ctx: Ctx, card: dict, url: str) -> str:
 def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[[dict], Callable[[str], dict]],
                   *, head: bool = False) -> None:
     before = ctx.now - timedelta(days=ctx.s.stale_recheck_days)
-    rows = ctx.store.stale_candidates(ctx.source, before, ctx.s.stale_recheck_per_source)
+    rows = ctx.store.stale_candidates(ctx.source, before, ctx.stale_recheck or ctx.s.stale_recheck_per_source)
     if not rows:
         return
     ctx.log(f"re-checking {len(rows)} stale rows (unseen since {before.date()})")
@@ -162,30 +163,33 @@ def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[
 
 
 def paginate(ctx: Ctx, pages: Callable[[int], str], parse_list: Callable[[str], list[dict]], *,
-             max_pages: int, kind: str = "list", stop_when_known: bool = False) -> list[tuple[dict, str]]:
-    """Walk a newest-first query. With stop_when_known, stop once a whole page was already seen this run,
-    since everything older was covered by a previous run (lifecycle of those rows is handled by re-checks)."""
+             max_pages: int, kind: str = "list", stop_when_known: bool = False, parallel: int = 1) -> list[tuple[dict, str]]:
+    """Walk a newest-first query, `parallel` pages per batch, reconciled in page order. With stop_when_known,
+    stop once a page past the second holds nothing new, since older pages were covered by a previous run
+    (lifecycle of those rows is handled by re-checks); batches shrink to 3 then so little is over-fetched."""
     due: list[tuple[dict, str]] = []
     seen_ids: set[str] = set()
-    for page in range(max_pages):
-        if not ctx.budget_left():
-            break
-        r = ctx.fetcher.get(pages(page), kind=kind)
-        ctx.stats["list_pages"] += 1
-        if r.outcome in ("blocked", "error"):
-            ctx.log(f"list page {page} {r.outcome} ({r.block_reason or r.error}); ending this query")
-            break
-        if r.outcome in ("empty", "not_found"):
-            break
-        cards = parse_list(r.text)
-        new = [c for c in cards if c["source_job_id"] not in seen_ids]
-        if not new:
-            break
-        seen_ids.update(c["source_job_id"] for c in new)
-        page_due = reconcile_cards(ctx, new)
-        due.extend(page_due)
-        if stop_when_known and page >= 2 and not any(reason == "new" for _, reason in page_due):
-            break
+    width = min(3 if stop_when_known else max(1, parallel), max_pages)
+    page = 0
+    with ThreadPoolExecutor(max_workers=width) as pool:
+        while page < max_pages and ctx.budget_left():
+            batch = list(range(page, min(page + width, max_pages)))
+            for p, r in zip(batch, pool.map(lambda n: ctx.fetcher.get(pages(n), kind=kind), batch)):
+                ctx.stats["list_pages"] += 1
+                if r.outcome in ("blocked", "error"):
+                    ctx.log(f"list page {p} {r.outcome} ({r.block_reason or r.error}); ending this query")
+                    return due
+                if r.outcome in ("empty", "not_found"):
+                    return due
+                new = [c for c in parse_list(r.text) if c["source_job_id"] not in seen_ids]
+                if not new:
+                    return due
+                seen_ids.update(c["source_job_id"] for c in new)
+                page_due = reconcile_cards(ctx, new)
+                due.extend(page_due)
+                if stop_when_known and p >= 2 and not any(reason == "new" for _, reason in page_due):
+                    return due
+            page = batch[-1] + 1
     return due
 
 

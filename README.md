@@ -44,10 +44,12 @@ title similarity, location agreement and no salary conflict; union-find assigns 
   comes from thousands of town × keyword searches and descriptions come from `rpc/jobdescs?jks=` (15 per call),
   which passes only with document-style headers: an `Accept: application/json` header triggers the challenge.
 - LinkedIn: guest API fragments (`seeMoreJobPostings/search`, 10 cards, ~3 KB; `jobPosting/{id}`, ~7 KB) with no
-  cookies. JobHunter's history showed LinkedIn throttles by IP (TLS resets, 429 on search), so IPs rotate per request.
+  cookies. JobHunter's history showed LinkedIn throttles by IP (TLS resets, 429 on search), so IPs rotate per request,
+  list pages of one query are fetched in parallel, and a 429 retries after 3 s since the next IP is already new
+  (measured: every 429 in a 62-block window succeeded on the second attempt).
 - Reed: no challenge; list pages carry structured cards in `__NEXT_DATA__`, details carry JSON-LD.
 - Every request rotates both the exit IP (proxy session) and the browser TLS profile (`IMPERSONATE_PROFILES`), and the
-  profile is logged per request so block rates can be compared per fingerprint. Worker and detail caps are per board (`WORKERS`, `WORKERS_<BOARD>`, `MAX_DETAILS_<BOARD>`): LinkedIn's cheap fragments on fresh IPs run wider than Indeed's sticky sessions. Measured on Indeed: only the Chrome
+  profile is logged per request so block rates can be compared per fingerprint. Worker, detail and re-check caps are per board (`WORKERS`, `WORKERS_<BOARD>`, `MAX_DETAILS_<BOARD>`, `STALE_RECHECK_<BOARD>`): LinkedIn's cheap fragments on fresh IPs run wider than Indeed's sticky sessions. Measured on Indeed: only the Chrome
   profile passes (the four others were challenged every time), and keeping one IP and cookie jar for ~12 requests per
   worker (`STICKY_REQUESTS_INDEED`) cut its block rate from ~9% to ~1%; LinkedIn and Reed sit at 0% on fresh IPs. Blocks back off 20 s/40 s; a run stops
   cleanly at its byte or time budget and the next run resumes from the least-recently crawled queries.

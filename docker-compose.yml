@@ -39,6 +39,7 @@ services:
       WORKERS: ${WORKERS:-4}
       WORKERS_LINKEDIN: ${WORKERS_LINKEDIN:-8}
       MAX_DETAILS_LINKEDIN: ${MAX_DETAILS_LINKEDIN:-6000}
+      STALE_RECHECK_REED: ${STALE_RECHECK_REED:-1500}
       PYTHONUNBUFFERED: "1"
     volumes:
       - ./output:/app/output
