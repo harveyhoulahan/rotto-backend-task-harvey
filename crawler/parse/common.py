@@ -216,7 +216,14 @@ _UK_CITIES = re.compile(
     r"cambridgeshire|norfolk|suffolk|lincolnshire|nottinghamshire|derbyshire|staffordshire|shropshire|"
     r"worcestershire|warwickshire|northamptonshire|buckinghamshire|bedfordshire|cumbria|northumberland|"
     r"tyne and wear|county durham|greater manchester|west midlands|east midlands|south east|south west|"
-    r"north east|north west|east anglia|home counties|thames valley|home based|homeworking)\b", re.I)
+    r"north east|north west|east anglia|home counties|thames valley|home based|homeworking|"
+    r"antrim|county down|armagh|tyrone|fermanagh|londonderry|angus|fife|highland|lothian|ayrshire|lanarkshire|"
+    r"renfrewshire|aberdeenshire|moray|borders|dumfries|galloway|argyll|bute|perthshire|stirlingshire|"
+    r"gwent|glamorgan|powys|dyfed|clwyd|gwynedd|ceredigion|pembrokeshire|carmarthenshire|conwy|flintshire|"
+    r"denbighshire|anglesey|monmouthshire|rhondda|neath|bridgend|caerphilly|torfaen|avon|cleveland|humberside|"
+    r"rutland|isle of wight|herefordshire|teesside|tyneside|wearside|bucks|beds|herts|northants|notts|lincs|"
+    r"hants|cambs|oxon|worcs|staffs|lancs|yorks|leics|warks|wilts|glos|berks|channel islands|jersey|guernsey|"
+    r"isle of man)\b", re.I)
 _UK_POSTCODE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b")
 _REMOTE = re.compile(r"\b(remote|work from home|wfh|home[- ]based|homeworking|anywhere)\b", re.I)
 _UK_REMOTE_OK = re.compile(r"\b(uk[- ]based|based in the uk|uk residents?|right to work in the uk|"
@@ -226,8 +233,10 @@ _UK_REMOTE_OK = re.compile(r"\b(uk[- ]based|based in the uk|uk residents?|right 
 
 
 def is_uk_workplace(location: str | None, description: str | None = None,
-                    remote_flag: bool | None = None) -> bool:
-    """UK workplace, or remote and explicitly open to UK-based workers."""
+                    remote_flag: bool | None = None, country: str | None = None) -> bool:
+    """UK workplace (board-stated country or UK place name), or remote and explicitly open to UK-based workers."""
+    if (country or "").strip().upper() in ("GB", "UK", "GBR", "UNITED KINGDOM"):
+        return True
     loc = (location or "").strip()
     if loc and (_UK_NATION.search(loc) or _UK_CITIES.search(loc) or _UK_POSTCODE.search(loc)):
         return True

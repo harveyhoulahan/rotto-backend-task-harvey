@@ -155,6 +155,7 @@ def parse_detail(html: str, url: str, now: datetime) -> dict:
         "posted_at": parse_posted_at(posted_text, now) or parse_posted_at(ld.get("datePosted"), now),
         "description": description,
         "_remote": remote or any("remote" in (m or "").lower() for m in meta),
+        "_country": addr.get("addressCountry") if isinstance(addr.get("addressCountry"), str) else None,
         "_valid_through": ld.get("validThrough"),
     }
     if not job["title"] or not description:

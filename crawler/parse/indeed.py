@@ -104,6 +104,7 @@ def parse_search(html: str, now: datetime) -> list[dict]:
                 "posted_at": posted,
                 "_remote": bool(r.get("remoteLocation")) or any("remote" in (x or "").lower() for x in taxo.get("remote", [])),
                 "_expired": bool(r.get("expired")),
+                "_country": r.get("country") if isinstance(r.get("country"), str) else None,
                 "_snippet": html_to_text(r.get("snippet") or ""),
             }
             out[jk] = job

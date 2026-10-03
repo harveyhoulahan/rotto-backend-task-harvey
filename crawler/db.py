@@ -141,7 +141,7 @@ class Store:
 
     def reset_for_tests(self) -> None:
         with self.conn.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS job_events, requests, crawl_runs, jobs CASCADE")
+            cur.execute("DROP TABLE IF EXISTS job_events, requests, crawl_runs, query_state, jobs CASCADE")
         self.conn.commit()
         self.migrate()
 

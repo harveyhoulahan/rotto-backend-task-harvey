@@ -110,7 +110,7 @@ def fetch_detail(ctx: Ctx, card: dict, url: str, parse: Callable[[str], dict], *
 
 
 def store_full(ctx: Ctx, job: dict) -> str:
-    if not is_uk_workplace(job.get("location"), job.get("description"), job.get("_remote")):
+    if not is_uk_workplace(job.get("location"), job.get("description"), job.get("_remote"), job.get("_country")):
         ctx.stats["skipped_non_uk"] += 1
         samples = ctx.stats.setdefault("non_uk_samples", [])
         if len(samples) < 25:
