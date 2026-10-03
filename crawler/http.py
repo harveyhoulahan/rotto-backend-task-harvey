@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 import string
@@ -15,6 +16,7 @@ from curl_cffi import requests as cffi_requests
 
 from .config import Proxy, Settings
 
+PROFILES = [p.strip() for p in os.getenv("IMPERSONATE_PROFILES", "chrome").split(",") if p.strip()]
 UK_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "en-GB,en;q=0.9",
@@ -146,8 +148,9 @@ class Fetcher:
             t0 = time.perf_counter()
             status = None
             text, nbytes, hdr, final_url, err = "", 0, {}, None, None
+            profile = self.impersonate if self._session is not None else random.choice(PROFILES)
             try:
-                client = self._session or cffi_requests.Session(impersonate=self.impersonate, use_thread_local_curl=False)
+                client = self._session or cffi_requests.Session(impersonate=profile, use_thread_local_curl=False)
                 r = client.get(url, headers=hdrs, proxies=self._proxies(), timeout=self.s.request_timeout_s,
                                allow_redirects=True)
                 status = r.status_code
@@ -168,7 +171,7 @@ class Fetcher:
             if err:
                 outcome, reason = "error", _error_class(err)
             self._log({"run_id": self.run_id, "ts": datetime.now(timezone.utc), "source": self.source, "kind": kind,
-                       "url": url, "attempt": attempt, "session_tag": self._session_tag, "status": status,
+                       "url": url, "attempt": attempt, "session_tag": self._session_tag or profile, "status": status,
                        "bytes": nbytes, "latency_ms": latency, "outcome": outcome, "block_reason": reason,
                        "error": err})
             last = Response(url, status, text, nbytes, latency, outcome, reason, err, final_url, hdr)
