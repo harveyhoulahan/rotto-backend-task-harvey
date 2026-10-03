@@ -138,7 +138,8 @@ def _detail_from_job_details(jd: dict, soup: BeautifulSoup, url: str, now: datet
         "title": clean_text(jd.get("title")),
         "company": clean_text(owner.get("profileName")) or clean_text(poster) or None,
         "company_logo_url": (BASE + logo if logo and logo.startswith("/") else logo) or None,
-        "location": shown_location or clean_text(loc.get("locationName")) or ("Remote" if loc.get("isRemoteJob") else None),
+        "location": shown_location or clean_text(", ".join(p for p in (loc.get("locationName"), loc.get("countyName")) if p))
+                    or ("Remote" if loc.get("isRemoteJob") else None),
         "work_type": normalise_work_type(contract, hours_text),
         "salary_min": lo, "salary_max": hi, "salary_period": per,
         "posted_at": parse_posted_at(jd.get("displayDate"), now) or parse_posted_at(jd.get("createdDate"), now),

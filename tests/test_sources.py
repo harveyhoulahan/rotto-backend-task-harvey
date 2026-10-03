@@ -16,6 +16,7 @@ from crawler.sources.base import (
     needs_detail,
     paginate,
     recheck_stale,
+    reconcile_cards,
 )
 
 DSN = resolve_test_dsn(settings().database_url)
@@ -167,3 +168,16 @@ def test_wire_counter_counts_headers_body_and_tls_only():
     for kind, data in ((0, b"* text"), (1, b"HTTP/1.1 200 OK\r\n"), (2, b"GET / HTTP/1.1\r\n"), (3, b"x" * 100), (5, b"y" * 50)):
         w(kind, data)
     assert w.n == 17 + 16 + 100 + 50
+
+
+def test_changed_card_defers_content_to_the_detail_page(ctx):
+    url = "https://r/jobs/x/30"
+    ctx.fetcher.responses[url] = ok(url, DESC)
+    assert fetch_detail(ctx, card(30), url, parse_ok) == "stored"
+    later = NOW + timedelta(hours=2)
+    ctx.now = later
+    due = reconcile_cards(ctx, [card(30, title="Senior Nurse 30", location="Leeds")])
+    assert [r for _, r in due] == ["list fields changed"]
+    row = ctx.store.get("reed:30")
+    assert row["title"] == "Nurse 30" and row["location"] == "Leeds, West Yorkshire" and row["last_seen_at"] == later
+    assert reconcile_cards(ctx, [card(30, title="Senior Nurse 30", location="Leeds")])[0][1] == "list fields changed"

@@ -22,7 +22,7 @@ Each run rewrites `output/jobs.jsonl` (every row, removed included) and `output/
   Reappeared: clear `removed_at`, keep `first_seen_at`.
 - **Refresh.** Details are fetched when a job is new, its card changed, its last detail is over
   `DETAIL_REFRESH_DAYS` (3) old, or it reappears. Rows missing from search get a bounded re-check.
-- **Removal needs evidence.** Reed 410 or expired page, LinkedIn closed or 404, Indeed's expired flag. Blocks, failed
+- **Removal needs evidence.** Reed 404 or 410 or expired page, LinkedIn closed or 404, Indeed's expired flag. Blocks, failed
   pages, cut-short runs and absence from search never remove. SIGTERM exits cleanly; a killed run is closed next start.
 - **Dedupe.** Candidates by company, title, simhash and nearest neighbours of a local MiniLM embedding. Links need
   text similarity (≥ 0.86 same company, ≥ 0.94 across names), title overlap ≥ 0.7, matching location and no salary
@@ -37,7 +37,7 @@ Each run rewrites `output/jobs.jsonl` (every row, removed included) and `output/
   its IP for 80 requests: blocks fell from 4.3% to 0.3%.
 - **LinkedIn.** Logged-out guest fragments. The 6th request on a connection drew a 429 9.7% of the time, so
   connections are capped at 5: blocks fell from 1.3% to 0.04%.
-- **Reed.** No challenge. Cards and details come from page JSON; HEAD returns 410 for removed jobs.
+- **Reed.** No challenge. Cards and details come from page JSON; gone jobs return 404 or 410.
 - **Detection.** Blocks are read from page titles and challenge widgets only. Matching "reCAPTCHA" in body text
   wrongly flagged adverts that quote a form's small print.
 - **Not used.** Indeed's internal GraphQL API, accounts, CAPTCHA services, other proxies.

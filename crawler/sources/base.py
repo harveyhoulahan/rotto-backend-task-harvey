@@ -74,7 +74,10 @@ def reconcile_cards(ctx: Ctx, cards: list[dict]) -> list[tuple[dict, str]]:
     for card in cards:
         st = states.get(job_id(ctx.source, card["source_job_id"]))
         reason = needs_detail(st, card, ctx.now, ctx.s.detail_refresh_days)
-        if st is not None:
+        if st is not None and reason == "list fields changed":
+            ctx.store.touch(st["id"], ctx.now)
+            ctx.count("seen")
+        elif st is not None:
             ctx.count(ctx.store.observe(ctx.run_id, _public(card), ctx.now, full=False))
         if reason:
             due.append((card, reason))
