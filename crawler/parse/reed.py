@@ -119,6 +119,9 @@ def _detail_from_job_details(jd: dict, soup: BeautifulSoup, url: str, now: datet
     hours = jd.get("jobEmploymentHours") or {}
     hours_text = " ".join(t for t, on in (("full-time", hours.get("isFullTime")), ("part-time", hours.get("isPartTime"))) if on)
     owner = jd.get("jobOwner") or {}
+    meta_root = soup.select_one('[data-qa="job-details-header"] [data-qa="job-metadata"], [data-qa="job-metadata"]')
+    loc_node = meta_root.select_one('[data-qa="job-metadata-location"]') if meta_root else None
+    shown_location = clean_text(loc_node.get_text(" ")) if loc_node else None
     posted_by = soup.select_one('[data-qa="job-posted-by"]')
     poster = clean_text(posted_by.get_text(" ")).partition(" by ")[2] if posted_by else None
     logo_node = soup.select_one('[data-qa="company-logo-image"] img, img[data-qa="company-logo-image"]')
@@ -129,7 +132,7 @@ def _detail_from_job_details(jd: dict, soup: BeautifulSoup, url: str, now: datet
         "title": clean_text(jd.get("title")),
         "company": clean_text(owner.get("profileName")) or clean_text(poster) or None,
         "company_logo_url": (BASE + logo if logo and logo.startswith("/") else logo) or None,
-        "location": clean_text(loc.get("locationName")) or ("Remote" if loc.get("isRemoteJob") else None),
+        "location": shown_location or clean_text(loc.get("locationName")) or ("Remote" if loc.get("isRemoteJob") else None),
         "work_type": normalise_work_type(contract, hours_text),
         "salary_min": lo, "salary_max": hi, "salary_period": per,
         "posted_at": parse_posted_at(jd.get("displayDate"), now) or parse_posted_at(jd.get("createdDate"), now),
