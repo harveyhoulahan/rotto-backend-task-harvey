@@ -342,6 +342,24 @@ class Store:
             self.conn.commit()
             return event
 
+    def source_yields(self, run_id: int) -> dict[str, tuple[int, int]]:
+        """{source: (new jobs, bytes)} for one run."""
+        with self.conn.cursor() as cur:
+            cur.execute("""SELECT r.source, COALESCE(SUM(r.bytes), 0) AS bytes,
+                                  (SELECT COUNT(*) FROM job_events e JOIN jobs j ON j.id = e.job_id
+                                   WHERE e.run_id = r.run_id AND e.event = 'new' AND j.source = r.source) AS new
+                           FROM requests r WHERE r.run_id = %s GROUP BY r.source, r.run_id""", (run_id,))
+            return {row["source"]: (int(row["new"]), int(row["bytes"])) for row in cur.fetchall()}
+
+    def last_finished_run(self) -> int | None:
+        with self.conn.cursor() as cur:
+            cur.execute("""SELECT id FROM crawl_runs WHERE finished_at IS NOT NULL
+                           AND status NOT IN ('audit', 'relink', 'no_proxy', 'interrupted')
+                           AND EXISTS (SELECT 1 FROM requests WHERE run_id = crawl_runs.id)
+                           ORDER BY id DESC LIMIT 1""")
+            row = cur.fetchone()
+            return row["id"] if row else None
+
     def touch(self, jid: str, now: datetime) -> None:
         with self.conn.cursor() as cur:
             cur.execute("UPDATE jobs SET last_seen_at=%s WHERE id=%s AND removed_at IS NULL", (now, jid))

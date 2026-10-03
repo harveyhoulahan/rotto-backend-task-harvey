@@ -162,3 +162,11 @@ def test_paginate_parallel_keeps_page_order_and_stops_at_empty_page(ctx):
     assert [c["source_job_id"] for c, _ in due] == ["10", "11", "12", "13"]
     assert set(ctx.fetcher.calls) <= {f"list?p={p}" for p in range(8)}
     assert ctx.stats["list_pages"] <= 8
+
+
+def test_wire_counter_counts_headers_body_and_tls_only():
+    from crawler.http import Wire
+    w = Wire()
+    for kind, data in ((0, b"* text"), (1, b"HTTP/1.1 200 OK\r\n"), (2, b"GET / HTTP/1.1\r\n"), (3, b"x" * 100), (5, b"y" * 50)):
+        w(kind, data)
+    assert w.n == 17 + 16 + 100 + 50

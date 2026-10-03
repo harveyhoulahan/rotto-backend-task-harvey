@@ -102,3 +102,21 @@ def test_run_counts_separate_blocked_attempts_from_failed_urls(store):
     store.log_request({**rec, "url": "u2", "attempt": 2, "outcome": "blocked"})
     counts = store.run_counts(run)
     assert (counts["requests_total"], counts["requests_blocked"], counts["requests_failed"]) == (4, 3, 1)
+
+
+def test_auto_shares_follow_measured_yield_with_floor():
+    from crawler.main import auto_shares
+    shares = auto_shares({"linkedin": (1000, 10_000_000), "indeed": (500, 10_000_000), "reed": (100, 10_000_000)},
+                         ["linkedin", "indeed", "reed"], 0.10)
+    assert round(sum(shares.values()), 3) == 1.0
+    assert shares["linkedin"] > shares["indeed"] > shares["reed"] >= 0.10
+    assert auto_shares({}, ["a", "b"], 0.10) == {"a": 0.5, "b": 0.5}
+
+
+def test_source_yields_from_requests_and_events(store):
+    run = store.begin_run(NOW)
+    store.observe(run, job(7), NOW, full=True)
+    store.log_request({"run_id": run, "ts": NOW, "source": "reed", "kind": "detail", "url": "u", "attempt": 1,
+                       "session_tag": "chrome", "status": 200, "bytes": 5000, "latency_ms": 1, "outcome": "ok",
+                       "block_reason": None, "error": None})
+    assert store.source_yields(run) == {"reed": (1, 5000)}

@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from curl_cffi import CurlInfo
+from curl_cffi import CurlInfo, CurlOpt
 from curl_cffi import requests as cffi_requests
 
 from .config import Proxy, Settings
@@ -50,6 +50,29 @@ class Response:
         return self.outcome == "ok"
 
 
+class Wire:
+    """Exact bytes through the proxy for the current transfer, from libcurl's debug callback: request and
+    response headers, compressed body and TLS records in both directions. Reset before each request."""
+    COUNTED = {1, 2, 3, 4, 5, 6}
+
+    def __init__(self):
+        self.n = 0
+
+    def __call__(self, kind: int, data: bytes) -> None:
+        if kind in self.COUNTED:
+            self.n += len(data)
+
+
+def new_session(profile: str) -> cffi_requests.Session:
+    return cffi_requests.Session(impersonate=profile, use_thread_local_curl=False,
+                                 curl_options={CurlOpt.VERBOSE: 1, CurlOpt.DEBUGFUNCTION: Wire()})
+
+
+def _wire(session) -> Wire | None:
+    w = getattr(session, "curl_options", {}).get(CurlOpt.DEBUGFUNCTION)
+    return w if isinstance(w, Wire) else None
+
+
 class Budget:
     def __init__(self, max_bytes: int, max_seconds: float):
         self.max_bytes, self.max_seconds = max_bytes, max_seconds
@@ -77,7 +100,7 @@ class Fetcher:
         self._lock = threading.Lock()
         self._tl = threading.local()
         self._session_tag = self._new_tag() if sticky else None
-        self._session = cffi_requests.Session(impersonate=impersonate, use_thread_local_curl=False) if sticky else None
+        self._session = new_session(impersonate) if sticky else None
         self._log_path = log_path
         self.stop = threading.Event()
         per_source = os.getenv(f"IMPERSONATE_PROFILES_{source.upper()}", "")
@@ -92,7 +115,7 @@ class Fetcher:
                 tl.session.close()
             tl.tag = self._new_tag()
             tl.profile = random.choice(self.profiles)
-            tl.session = cffi_requests.Session(impersonate=tl.profile, use_thread_local_curl=False)
+            tl.session = new_session(tl.profile)
             tl.count = 0
         tl.count += 1
         return tl.session, tl.tag, tl.profile
@@ -116,7 +139,7 @@ class Fetcher:
                         self._session.close()
                 except Exception:
                     pass
-                self._session = cffi_requests.Session(impersonate=self.impersonate, use_thread_local_curl=False)
+                self._session = new_session(self.impersonate)
 
 
     def _pace(self) -> None:
@@ -173,14 +196,17 @@ class Fetcher:
                 ephemeral = False
             else:
                 profile = random.choice(self.profiles)
-                client, ephemeral = cffi_requests.Session(impersonate=profile, use_thread_local_curl=False), True
+                client, ephemeral = new_session(profile), True
+            wire = _wire(client)
+            if wire:
+                wire.n = 0
             try:
                 purl = self.proxy.url(tag) if self.proxy else None
                 r = client.request(method, url, headers=hdrs, proxies={"http": purl, "https": purl} if purl else None,
                                    timeout=self.s.request_timeout_s, allow_redirects=True)
                 status = r.status_code
                 hdr = {k.lower(): v for k, v in r.headers.items()}
-                nbytes = _wire_bytes(client, r)
+                nbytes = wire.n if wire and wire.n else _wire_bytes(client, r)
                 text = r.text if isinstance(r.text, str) else r.content.decode("utf-8", "replace")
                 final_url = str(r.url)
                 if ephemeral:
@@ -190,6 +216,7 @@ class Fetcher:
                 if self.proxy:
                     err = self.proxy.redact(err)
                 err = err[:300]
+                nbytes = wire.n if wire else 0
             latency = int((time.perf_counter() - t0) * 1000)
             self.budget.add(nbytes)
             outcome, reason = self.classify(status, text, hdr, final_url)
@@ -233,8 +260,8 @@ _COMPRESSION = {"br": 0.15, "gzip": 0.22, "deflate": 0.22}
 
 
 def _wire_bytes(session, r) -> int:
-    """Bytes across the proxy: curl's own count when available, else content-length, else the decoded size
-    scaled by a typical ratio for the declared encoding; plus ~1 KB of headers both ways."""
+    """Fallback when the debug counter saw nothing: content-length, else the decoded size scaled by a typical
+    ratio for the declared encoding; plus ~1 KB of headers both ways."""
     try:
         c = session.curl
         n = int(c.getinfo(CurlInfo.SIZE_DOWNLOAD_T)) + int(c.getinfo(CurlInfo.HEADER_SIZE)) + int(c.getinfo(CurlInfo.REQUEST_SIZE))

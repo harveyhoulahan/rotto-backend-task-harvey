@@ -22,13 +22,23 @@ from .sources.base import Ctx
 SOURCES = {"reed": (reed, False), "linkedin": (linkedin, False), "indeed": (indeed, False)}
 
 
+def auto_shares(yields: dict[str, tuple[int, int]], names: list[str], floor: float) -> dict[str, float]:
+    """Byte share per board = floor + (1 - n*floor) * its share of measured yield (new jobs per byte, last run).
+    Every board keeps `floor` so lifecycle checks continue; the rest follows where bytes buy the most jobs."""
+    y = {n: (yields.get(n, (0, 0))[0] / yields[n][1]) if yields.get(n, (0, 0))[1] else 0.0 for n in names}
+    total = sum(y.values())
+    if not total or len(names) * floor >= 1:
+        return {n: 1 / len(names) for n in names}
+    return {n: round(floor + (1 - len(names) * floor) * y[n] / total, 4) for n in names}
+
+
 def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budget: Budget, stop: threading.Event,
-                 log_dir: str) -> dict:
+                 log_dir: str, share: float) -> dict:
     module, sticky = SOURCES[name]
     store = LockedStore(Store(dsn))
     fetcher = Fetcher(source=name, proxy=proxy, settings=s, store=store, run_id=run_id, budget=budget, sticky=sticky,
                       log_path=os.path.join(log_dir, f"requests-{run_id}.jsonl"))
-    fetcher.budget = Budget(int(budget.max_bytes * s.source_shares.get(name, 1 / len(SOURCES))), budget.max_seconds)
+    fetcher.budget = Budget(int(budget.max_bytes * share), budget.max_seconds)
     fetcher.stop = stop
     ctx = Ctx(source=name, store=store, fetcher=fetcher, run_id=run_id, now=now, s=s,
               workers=int(os.getenv(f"WORKERS_{name.upper()}", s.workers)),
@@ -81,6 +91,11 @@ def main() -> int:
         print(f"run {run_id}: sources={sources} proxy={'yes' if proxy else 'NO'} "
               f"budget={s.max_run_mb:.0f}MB/{s.max_run_minutes:.0f}min details<={s.max_details_per_source}/source")
         budget = Budget(int(s.max_run_mb * 1e6), s.max_run_minutes * 60)
+        shares = s.source_shares or {}
+        if not shares:
+            prev = store.last_finished_run()
+            shares = auto_shares(store.source_yields(prev) if prev else {}, sources, s.share_floor)
+        print(f"byte shares: {shares}")
         stop = threading.Event()
 
         def _sig(signum, _frame):
@@ -91,13 +106,14 @@ def main() -> int:
         signal.signal(signal.SIGTERM, _sig)
         with ThreadPoolExecutor(max_workers=len(sources)) as pool:
             futs = {name: pool.submit(crawl_source, name, s.database_url, run_id, started, s, proxy, budget, stop,
-                                      s.log_dir) for name in sources if name in SOURCES}
+                                      s.log_dir, shares.get(name, 1 / len(sources))) for name in sources if name in SOURCES}
+            stats["shares"] = shares
             for name, f in futs.items():
                 stats[name] = f.result()
         if stop.is_set():
             status = "interrupted"
-        elif budget.exhausted() or all(st.get("stop_reason") for st in stats.values()):
-            status = "stopped: " + (budget.exhausted() or ", ".join(f"{k} {v.get('stop_reason')}" for k, v in stats.items()))
+        elif budget.exhausted() or all(st.get("stop_reason") for k, st in stats.items() if k != "shares"):
+            status = "stopped: " + (budget.exhausted() or ", ".join(f"{k} {v.get('stop_reason')}" for k, v in stats.items() if k != "shares"))
 
         dedupe.run(store, run_id, Embedder.from_env())
 

@@ -67,11 +67,19 @@ offline against labelled borderline pairs; the labelling tooling lives in `tools
 
 Indeed volume is bounded by query breadth, not pages; descriptions cost one request per 15 jobs. Reed detail pages
 are the heaviest (~60 KB on the wire) but the only source of full text. Embeddings add a ~90 MB model to the image
-in exchange for catching reworded reposts that hashing misses. Byte counts are wire estimates when the server sends
-no content-length (compressed size estimated from the encoding).
+in exchange for catching reworded reposts that hashing misses. Byte counts are exact: libcurl's debug callback counts request and response headers, the compressed body and TLS
+records through the proxy, so a 3 KB LinkedIn fragment is booked at its real ~10 KB (headers are 5 KB) plus ~7 KB of
+TLS handshake on a fresh connection, which is why LinkedIn reuses a connection for 8 requests (`STICKY_REQUESTS_LINKEDIN`).
 
 `requests_blocked` counts every blocked attempt; `requests_failed` counts URLs still blocked or erroring after
 retries, which is what actually cost coverage.
+
+## Byte shares
+
+Each board gets a share of the run's byte budget. `SOURCE_SHARES=auto` (default) sets it from the previous run's
+measured yield y_i = new jobs / bytes: share_i = floor + (1 - n·floor) · y_i / Σy, floor 10% (`SHARE_FLOOR`) so every
+board keeps doing lifecycle checks. Shares used are in `report.json` under `sources.shares`. A fixed split still works:
+`SOURCE_SHARES=linkedin=0.45,indeed=0.30,reed=0.25`.
 
 ## Cost
 
