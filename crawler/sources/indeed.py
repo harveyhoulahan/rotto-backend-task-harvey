@@ -97,3 +97,5 @@ def _fetch_descriptions(ctx: Ctx, due: dict[str, dict], pool: ThreadPoolExecutor
             if card and desc:
                 ctx.stats["details"] += 1
                 store_full(ctx, {**card, "description": desc})
+            elif card:
+                ctx.stats["desc_missing"] = ctx.stats.get("desc_missing", 0) + 1

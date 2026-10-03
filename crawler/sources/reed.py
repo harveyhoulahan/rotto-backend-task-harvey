@@ -1,6 +1,7 @@
 """Reed: town list pages newest first (25 structured cards each), then detail pages."""
 from __future__ import annotations
 
+import os
 import re
 from urllib.parse import urlencode
 
@@ -30,7 +31,7 @@ def crawl(ctx: Ctx) -> None:
         if not ctx.budget_left():
             break
         due = paginate(ctx, lambda p, t=town: list_url(t, p), P.parse_list,
-                       max_pages=ctx.s.max_list_pages_per_query, stop_when_known=True)
+                       max_pages=int(os.getenv("REED_MAX_PAGES", "10")), stop_when_known=True)
         ctx.log(f"{town}: {len(due)} details due")
         run_details(ctx, due, detail_url, parse)
         ctx.store.mark_query("reed", town, ctx.now, sum(1 for _, r in due if r == "new"))
