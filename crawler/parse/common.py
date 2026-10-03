@@ -54,11 +54,11 @@ _NUM = r"£\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k)?"
 _RANGE = re.compile(_NUM + r"(?:\s*/\s*[a-z]+)?\s*(?:-|–|—|to)\s*" + _NUM, re.I)
 _SINGLE = re.compile(_NUM, re.I)
 _PERIOD = re.compile(
-    r"(per\s+annum|p\.?a\.?\b|per\s+year|a\s+year|/\s*year|annual(?:ly)?|yearly|"
-    r"per\s+day|a\s+day|/\s*day|daily|day\s*rate|"
-    r"per\s+hour|an\s+hour|/\s*hour|hourly|p/h|ph\b|"
-    r"per\s+week|a\s+week|/\s*week|weekly|"
-    r"per\s+month|a\s+month|/\s*month|monthly)", re.I)
+    r"(per\s+annum|p\.?a\.?\b|per\s+year|a\s+year|/\s*(?:year|yr)\b|annual(?:ly)?|yearly|"
+    r"per\s+day|a\s+day|/\s*day\b|daily|day\s*rate|"
+    r"per\s+hour|an\s+hour|/\s*(?:hour|hr)\b|hourly|p/h|ph\b|"
+    r"per\s+week|a\s+week|/\s*(?:week|wk)\b|weekly|"
+    r"per\s+month|a\s+month|/\s*(?:month|mo)\b|monthly)", re.I)
 
 
 def _to_decimal(num: str, k: str | None) -> Optional[Decimal]:
@@ -76,15 +76,15 @@ def _period(text: str) -> Optional[str]:
     if not m:
         return None
     p = m.group(1).lower()
-    if any(w in p for w in ("annum", "year", "annual", "p.a", "pa")):
+    if any(w in p for w in ("annum", "year", "yr", "annual", "p.a", "pa")):
         return "year"
     if "day" in p or "daily" in p:
         return "day"
-    if "hour" in p or "p/h" in p or p == "ph":
+    if "hour" in p or "hr" in p or "p/h" in p or p == "ph":
         return "hour"
-    if "week" in p:
+    if "week" in p or "wk" in p:
         return "week"
-    if "month" in p:
+    if "month" in p or "mo" in p:
         return "month"
     return None
 
@@ -149,6 +149,16 @@ def parse_posted_at(text: str | None, now: datetime) -> Optional[datetime]:
     except ValueError:
         pass
     low = t.lower()
+    m = re.search(r"\b(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december|"
+                  r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b(?!\s+\d{4})", low)
+    if m:
+        for fmt in ("%d %B", "%d %b"):
+            try:
+                d = datetime.strptime(f"{m.group(1)} {m.group(2)[:3] if fmt == '%d %b' else m.group(2)}", fmt)
+                dt = d.replace(year=now.year, tzinfo=timezone.utc)
+                return dt.replace(year=now.year - 1) if dt > now + timedelta(days=1) else dt
+            except ValueError:
+                continue
     if re.search(r"\b(just posted|just now|today|moments ago|posted today)\b", low):
         return now
     if re.search(r"\byesterday\b", low):

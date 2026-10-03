@@ -72,7 +72,11 @@ def parse_posting(html: str, jid: str, now: datetime) -> dict:
     soup = BeautifulSoup(html, "lxml")
     if soup.select_one("figure.closed-job, .closed-job") or CLOSED.search(soup.get_text(" ", strip=True)[:3000]):
         return {"status": "removed", "evidence": "linkedin posting: no longer accepting applications"}
-    desc_el = soup.select_one("div.show-more-less-html__markup, div.description__text, section.description")
+    desc_el = None
+    for sel in ("div.show-more-less-html__markup", "div.description__text", "section.description"):
+        desc_el = soup.select_one(sel)
+        if desc_el is not None:
+            break
     description = html_to_text(str(desc_el)) if desc_el else None
     if description:
         description = re.sub(r"\n?\s*Show (?:more|less)\s*$", "", description).strip() or None

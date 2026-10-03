@@ -108,6 +108,9 @@ def fetch_detail(ctx: Ctx, card: dict, url: str, parse: Callable[[str], dict], *
 def store_full(ctx: Ctx, job: dict) -> str:
     if not is_uk_workplace(job.get("location"), job.get("description"), job.get("_remote")):
         ctx.stats["skipped_non_uk"] += 1
+        samples = ctx.stats.setdefault("non_uk_samples", [])
+        if len(samples) < 25:
+            samples.append(job.get("location"))
         return "skipped_non_uk"
     job["simhash"] = dedupe.simhash64(job.get("description"))
     ev = ctx.store.observe(ctx.run_id, _public(job) | {"simhash": job["simhash"]}, ctx.now, full=True)

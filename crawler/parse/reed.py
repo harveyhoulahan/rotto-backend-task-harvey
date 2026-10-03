@@ -119,16 +119,22 @@ def parse_detail(html: str, url: str, now: datetime) -> dict:
         loc = loc[0] if loc else {}
     addr = (loc or {}).get("address") if isinstance(loc, dict) else {}
     addr = addr if isinstance(addr, dict) else {}
-    loc_node = soup.select_one('[data-qa="job-metadata-location"]')
+    meta_root = soup.select_one('[data-qa="job-details-header"] [data-qa="job-metadata"], [data-qa="job-metadata"]')
+    meta = [clean_text(li.get_text(" ")) for li in meta_root.select("li")] if meta_root else []
+    loc_node = meta_root.select_one('[data-qa="job-metadata-location"]') if meta_root else None
     location = clean_text(loc_node.get_text(" ")) if loc_node else None
     if not location:
         location = clean_text(", ".join(p for p in (addr.get("addressLocality"), addr.get("addressRegion")) if p))
     remote = str(ld.get("jobLocationType") or "").upper() == "TELECOMMUTE"
     lo, hi, per = _salary_from_jsonld(ld.get("baseSalary"))
-    sal_node = soup.select_one('[data-qa="job-metadata-salary"]')
+    sal_node = meta_root.select_one('[data-qa="job-metadata-salary"]') if meta_root else None
     if lo is None and hi is None and sal_node:
         lo, hi, per = parse_salary(sal_node.get_text(" "))
-    meta = [clean_text(li.get_text(" ")) for li in soup.select('[data-qa="job-metadata"] li')]
+    posted_by = soup.select_one('[data-qa="job-posted-by"]')
+    posted_text, poster = None, None
+    if posted_by:
+        txt = clean_text(posted_by.get_text(" ")) or ""
+        posted_text, _, poster = txt.partition(" by ")
     et = ld.get("employmentType")
     et = " ".join(et) if isinstance(et, list) else et
     logo_node = soup.select_one('[data-qa="company-logo-image"] img, img[data-qa="company-logo-image"]')
@@ -142,12 +148,12 @@ def parse_detail(html: str, url: str, now: datetime) -> dict:
     job = {
         "source": SOURCE, "source_job_id": jid, "url": url.split("?")[0],
         "title": clean_text(ld.get("title")),
-        "company": clean_text(org.get("name")) if org else None,
+        "company": (clean_text(org.get("name")) if org else None) or clean_text(poster),
         "company_logo_url": (BASE + logo if logo and logo.startswith("/") else logo) or None,
         "location": location or ("Remote" if remote else None),
-        "work_type": normalise_work_type(et, *(m for m in meta if m)),
+        "work_type": normalise_work_type(*(m for m in meta if m), et),
         "salary_min": lo, "salary_max": hi, "salary_period": per,
-        "posted_at": parse_posted_at(ld.get("datePosted"), now),
+        "posted_at": parse_posted_at(posted_text, now) or parse_posted_at(ld.get("datePosted"), now),
         "description": description,
         "_remote": remote or any("remote" in (m or "").lower() for m in meta),
         "_valid_through": ld.get("validThrough"),

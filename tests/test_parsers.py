@@ -52,13 +52,18 @@ INDEED_VIEW = """<html><script>window._initialData={"jobInfoWrapperModel":{"jobI
 <div id="jobDescriptionText"><p>Temporary warehouse operative needed in Leeds.</p></div></html>"""
 
 REED_DETAIL = """<html><head><script type="application/ld+json">%s</script></head><body>
+<div data-qa="job-details-header"><h1 data-qa="job-title">Senior Python Developer</h1>
+<div data-qa="job-posted-by">29 September by Acme Analytics Ltd</div>
+<ul data-qa="job-metadata"><li data-qa="job-metadata-salary">£60,000 - £70,000 per annum</li>
+<li data-qa="job-metadata-location">Manchester, Lancashire</li><li>Permanent, full-time</li><li>Hybrid</li></ul></div>
+<div data-qa="similar-jobs-container"><ul data-qa="job-metadata"><li data-qa="job-metadata-salary">£11 - £14 per hour</li>
+<li data-qa="job-metadata-location">Leeds</li><li>Temporary, part-time</li></ul></div>
 <a href="/jobs/senior-python-developer/101">Senior Python Developer</a></body></html>""" % json.dumps({
     "@context": "http://schema.org", "@type": "JobPosting", "title": "Senior Python Developer",
     "description": "<p>We are hiring.</p><ul><li>Python</li></ul>", "datePosted": "2026-09-29T00:00:00Z",
     "validThrough": "2026-11-10T00:00:00Z", "employmentType": ["FULL_TIME", "PERMANENT"],
     "hiringOrganization": {"@type": "Organization", "name": "Acme Analytics Ltd", "logo": "https://resources.reed.co.uk/logo.png"},
     "jobLocation": {"@type": "Place", "address": {"addressLocality": "Manchester", "addressRegion": "Lancashire", "addressCountry": "GB"}},
-    "baseSalary": {"@type": "MonetaryAmount", "currency": "GBP", "value": {"@type": "QuantitativeValue", "minValue": 60000, "maxValue": 70000, "unitText": "YEAR"}},
     "identifier": {"@type": "PropertyValue", "name": "Reed", "value": "101"}})
 
 
@@ -120,6 +125,7 @@ def test_reed_detail_jsonld():
     assert j["description"] == "We are hiring.\n- Python"
     assert j["posted_at"] == datetime(2026, 9, 29, tzinfo=timezone.utc)
     assert j["company_logo_url"].endswith("logo.png")
+    assert j["_remote"] is False
 
 
 def test_reed_list_links_fallback():

@@ -17,6 +17,17 @@ def test_salary_k_shorthand_and_hourly():
     assert parse_salary("£450 - £500 per day") == (Decimal("450"), Decimal("500"), "day")
 
 
+def test_salary_slash_units():
+    assert parse_salary("£9.00/hr - £13.89/hr") == (Decimal("9.00"), Decimal("13.89"), "hour")
+    assert parse_salary("£60,000.00/yr - £70,000.00/yr") == (Decimal("60000.00"), Decimal("70000.00"), "year")
+
+
+def test_posted_day_month_without_year():
+    assert parse_posted_at("3 September by Orona Limited", NOW) == datetime(2026, 9, 3, tzinfo=timezone.utc)
+    assert parse_posted_at("28 December", NOW) == datetime(2025, 12, 28, tzinfo=timezone.utc)
+    assert parse_posted_at("1 hr ago by Appcast", NOW) == NOW - timedelta(hours=1)
+
+
 def test_salary_up_to_and_from():
     assert parse_salary("Up to £35,000 a year") == (None, Decimal("35000"), "year")
     assert parse_salary("From £28,000 per annum") == (Decimal("28000"), None, "year")
