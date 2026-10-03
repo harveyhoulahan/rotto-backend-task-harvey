@@ -154,15 +154,25 @@ def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[
         return
     ctx.log(f"re-checking {len(rows)} stale rows (unseen since {before.date()})")
     outcomes: dict[str, int] = {}
-    for row in rows:
-        if not ctx.budget_left():
-            break
+    halt = threading.Event()
+    blocks = [0]
+
+    def one(row):
+        if halt.is_set() or not ctx.budget_left():
+            return "skipped"
         card = {"source": ctx.source, "source_job_id": row["source_job_id"], "url": row["url"]}
         res = head_check(ctx, card, url_for(card)) if head else fetch_detail(ctx, card, url_for(card), parse_for(card), kind="recheck")
-        outcomes[res] = outcomes.get(res, 0) + 1
-        if res == "blocked":
-            break
-    ctx.log(f"stale re-check outcomes: {outcomes}")
+        with ctx.lock:
+            blocks[0] = blocks[0] + 1 if res == "blocked" else 0
+            if blocks[0] >= 8:
+                halt.set()
+        return res
+
+    t0 = time.monotonic()
+    with ThreadPoolExecutor(max_workers=ctx.workers or ctx.s.workers) as pool:
+        for res in pool.map(one, rows):
+            outcomes[res] = outcomes.get(res, 0) + 1
+    ctx.log(f"stale re-check outcomes: {outcomes} in {time.monotonic() - t0:.0f}s")
 
 
 def paginate(ctx: Ctx, pages: Callable[[int], str], parse_list: Callable[[str], list[dict]], *,

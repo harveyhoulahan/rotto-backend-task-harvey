@@ -76,6 +76,7 @@ def _load_sitemap_queries(ctx: Ctx) -> list[str]:
 def crawl(ctx: Ctx) -> None:
     parse = lambda card: (lambda html_: P.parse_detail(html_, card["url"], ctx.now))  # noqa: E731
     depth = int(os.getenv("REED_MAX_PAGES", "10"))
+    recheck_stale(ctx, detail_url, parse, head=True)
     queries = [town_url(t) for t in UK_TOWNS] + _load_sitemap_queries(ctx)
     for base in ctx.store.order_queries("reed", queries):
         if not ctx.budget_left():
@@ -85,4 +86,3 @@ def crawl(ctx: Ctx) -> None:
         ctx.log(f"{base.replace(P.BASE + '/jobs/', '')[:60]}: {len(due)} details due")
         run_details(ctx, due, detail_url, parse)
         ctx.store.mark_query("reed", base, ctx.now, sum(1 for _, r in due if r == "new"))
-    recheck_stale(ctx, detail_url, parse, head=True)

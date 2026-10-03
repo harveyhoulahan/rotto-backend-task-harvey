@@ -181,3 +181,31 @@ def test_changed_card_defers_content_to_the_detail_page(ctx):
     row = ctx.store.get("reed:30")
     assert row["title"] == "Nurse 30" and row["location"] == "Leeds, West Yorkshire" and row["last_seen_at"] == later
     assert reconcile_cards(ctx, [card(30, title="Senior Nurse 30", location="Leeds")])[0][1] == "list fields changed"
+
+
+def test_recheck_halts_after_a_run_of_blocks(ctx):
+    for i in range(40, 60):
+        u = f"https://r/jobs/x/{i}"
+        ctx.fetcher.responses[u] = ok(u, DESC)
+        assert fetch_detail(ctx, card(i), u, parse_ok) == "stored"
+        ctx.fetcher.responses[u] = Response(u, 403, "", 0, 1, "blocked", "http_403")
+    with ctx.store.conn.cursor() as cur:
+        cur.execute("UPDATE jobs SET last_seen_at = %s", (NOW - timedelta(days=5),))
+    ctx.store.conn.commit()
+    ctx.workers = 1
+    recheck_stale(ctx, lambda c: c["url"], lambda c: parse_ok)
+    assert len(ctx.fetcher.calls) == 20 + 8
+    with ctx.store.conn.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM jobs WHERE removed_at IS NOT NULL")
+        assert cur.fetchone()["n"] == 0
+
+
+def test_reed_rechecks_before_spending_on_searches(ctx, monkeypatch):
+    from crawler.sources import reed as R
+    order = []
+    monkeypatch.setattr(R, "recheck_stale", lambda *a, **k: order.append("recheck"))
+    monkeypatch.setattr(R, "_load_sitemap_queries", lambda c: [])
+    monkeypatch.setattr(R, "UK_TOWNS", ["Leeds"])
+    monkeypatch.setattr(R, "paginate", lambda *a, **k: order.append("search") or [])
+    R.crawl(ctx)
+    assert order == ["recheck", "search"]

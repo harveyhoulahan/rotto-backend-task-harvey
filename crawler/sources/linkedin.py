@@ -32,6 +32,7 @@ def queries() -> list[str]:
 
 def crawl(ctx: Ctx) -> None:
     parse = lambda card: (lambda html: P.parse_posting(html, card["source_job_id"], ctx.now))  # noqa: E731
+    recheck_stale(ctx, detail_url, parse)
     for q in ctx.store.order_queries("linkedin", queries()):
         if not ctx.budget_left():
             break
@@ -41,4 +42,3 @@ def crawl(ctx: Ctx) -> None:
         ctx.log(f"{loc} / '{kw}': {len(due)} details due")
         run_details(ctx, due, detail_url, parse)
         ctx.store.mark_query("linkedin", q, ctx.now, sum(1 for _, r in due if r == "new"))
-    recheck_stale(ctx, detail_url, parse)
