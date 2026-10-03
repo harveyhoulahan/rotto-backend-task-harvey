@@ -81,6 +81,37 @@
       }
     },
     {
+      "name": "run 3b: every page blocked, nothing observed; no row may change or be removed",
+      "now": "2026-10-03T20:00:00Z",
+      "observed": [],
+      "expect": {
+        "report": {"jobs_new": 0, "jobs_changed": 0, "jobs_removed": 0},
+        "jobs": [
+          {"id": "reed:101", "removed_at": null, "last_seen_at": "2026-10-02T08:00:00Z"},
+          {"id": "reed:102", "removed_at": null, "last_seen_at": "2026-10-03T08:00:00Z"}
+        ],
+        "total_jobs": 4,
+        "live_jobs": 3
+      }
+    },
+    {
+      "name": "run 3c: description-only edit discovered on refresh; list fields unchanged",
+      "now": "2026-10-03T22:00:00Z",
+      "observed": [
+        {"source": "reed", "source_job_id": "101", "url": "https://www.reed.co.uk/jobs/senior-python-developer/101",
+         "title": "Senior Python Developer", "company": "Acme Analytics Ltd", "location": "Manchester, Lancashire",
+         "work_type": "full time", "salary_min": 60000, "salary_max": 70000, "salary_period": "year",
+         "posted_at": "2026-09-29T00:00:00Z", "company_logo_url": null,
+         "description": "Acme Analytics is hiring a Senior Python Developer to join our data platform team in Manchester. Updated: now including on-call allowance. You will design and build pipelines in Python and SQL on AWS, own services end to end, mentor two engineers and work with product on roadmap. Requirements: five years Python, Postgres, Docker, CI, strong communication. Hybrid, three days in the office."}
+      ],
+      "expect": {
+        "report": {"jobs_new": 0, "jobs_changed": 1, "jobs_removed": 0},
+        "jobs": [
+          {"id": "reed:101", "first_seen_at": "2026-10-01T08:00:00Z", "last_seen_at": "$now", "content_hash": "*"}
+        ]
+      }
+    },
+    {
       "name": "run 4: the removed indeed listing reappears; first_seen_at preserved, removed_at cleared",
       "now": "2026-10-04T08:00:00Z",
       "observed": [

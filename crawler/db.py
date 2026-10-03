@@ -83,6 +83,17 @@ CREATE TABLE IF NOT EXISTS query_state (
 );
 ALTER TABLE query_state ADD COLUMN IF NOT EXISTS zero_streak int NOT NULL DEFAULT 0;
 
+CREATE TABLE IF NOT EXISTS dedupe_links (
+    a         text NOT NULL,
+    b         text NOT NULL,
+    sim       real,
+    title_sim real,
+    rule      text,
+    run_id    bigint,
+    ts        timestamptz NOT NULL,
+    PRIMARY KEY (a, b)
+);
+
 CREATE TABLE IF NOT EXISTS job_events (
     id      bigserial PRIMARY KEY,
     run_id  bigint,
@@ -101,7 +112,7 @@ EXPORT_FIELDS = [
 ]
 CONTENT_FIELDS = ["title", "company", "company_logo_url", "location", "work_type",
                   "salary_min", "salary_max", "salary_period", "posted_at", "description"]
-LIST_FIELDS = ["title", "company", "location"]
+LIST_FIELDS = ["title", "company", "location", "posted_at"]
 _WS = re.compile(r"\s+")
 
 
@@ -141,7 +152,7 @@ class Store:
 
     def reset_for_tests(self) -> None:
         with self.conn.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS job_events, requests, crawl_runs, query_state, jobs CASCADE")
+            cur.execute("DROP TABLE IF EXISTS job_events, requests, crawl_runs, query_state, dedupe_links, jobs CASCADE")
         self.conn.commit()
         self.migrate()
 
@@ -329,6 +340,26 @@ class Store:
                 self._event(cur, run_id, jid, now, "removed", {"evidence": evidence})
         self.conn.commit()
         return removed
+
+    def save_links(self, links: list[dict], run_id: int, now: datetime) -> None:
+        if not links:
+            return
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                """INSERT INTO dedupe_links (a, b, sim, title_sim, rule, run_id, ts) VALUES (%s,%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT (a, b) DO UPDATE SET sim=EXCLUDED.sim, title_sim=EXCLUDED.title_sim, rule=EXCLUDED.rule,
+                       run_id=EXCLUDED.run_id, ts=EXCLUDED.ts""",
+                [(min(k["a"], k["b"]), max(k["a"], k["b"]), k["sim"], k["title_sim"], k["rule"], run_id, now) for k in links])
+        self.conn.commit()
+
+    def iter_links(self):
+        with self.conn.cursor() as cur:
+            cur.execute("""SELECT l.a, l.b, l.sim, l.title_sim, l.rule, ja.canonical_job_id,
+                                  ja.title AS title_a, ja.company AS company_a, ja.location AS location_a,
+                                  jb.title AS title_b, jb.company AS company_b, jb.location AS location_b
+                           FROM dedupe_links l JOIN jobs ja ON ja.id=l.a JOIN jobs jb ON jb.id=l.b
+                           WHERE ja.canonical_job_id = jb.canonical_job_id ORDER BY l.a, l.b""")
+            yield from cur
 
     def set_canonical(self, pairs: list[tuple[str, str]]) -> int:
         if not pairs:

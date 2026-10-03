@@ -211,29 +211,40 @@ def title_similarity(ta: str, tb: str) -> float:
     return jaccard(ca, cb) if ca and cb else jaccard(sa, sb)
 
 
-def is_duplicate(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: float = 0.94,
-                 t_unknown_company: float = 0.90, title_floor: float = 0.6) -> bool:
+def decide(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: float = 0.94,
+           t_unknown_company: float = 0.90, title_floor: float = 0.6) -> dict | None:
+    """Evidence dict {sim, title_sim, rule} when a and b are the same job, else None."""
     if a["id"] == b["id"]:
-        return False
+        return None
     ca, cb = norm_company(a.get("company")), norm_company(b.get("company"))
     ta, tb = norm_title(a.get("title")), norm_title(b.get("title"))
     same_title = bool(ta) and set(ta.split()) == set(tb.split())
     title_sim = title_similarity(ta, tb)
     if _salary_conflict(a, b) or _same_loc(a, b) is False:
-        return False
+        return None
     if not a.get("description") or not b.get("description"):
-        return bool(ca and ca == cb and same_title)
+        return {"sim": None, "title_sim": title_sim, "rule": "same company, title and town, no text"} \
+            if ca and ca == cb and same_title else None
     sim = text_similarity(a, b)
     near_identical = sim >= 0.95 and bool(ca) and ca == cb
     titles_ok = same_title or (title_sim >= (0.5 if near_identical else title_floor)
                                and not title_conflict(ta, tb, strict=not near_identical))
     if not titles_ok:
-        return False
+        return None
+    ev = {"sim": round(sim, 4), "title_sim": round(title_sim, 3)}
     if ca and cb and ca == cb:
-        return sim >= t_same_company or (sim >= 0.80 and same_title)
+        if sim >= t_same_company:
+            return {**ev, "rule": "same company, text >= %.2f" % t_same_company}
+        if sim >= 0.80 and same_title:
+            return {**ev, "rule": "same company and title, text >= 0.80"}
+        return None
     if ca and cb:
-        return sim >= t_cross_company
-    return sim >= t_unknown_company
+        return {**ev, "rule": "different company names, text >= %.2f" % t_cross_company} if sim >= t_cross_company else None
+    return {**ev, "rule": "company unknown, text >= %.2f" % t_unknown_company} if sim >= t_unknown_company else None
+
+
+def is_duplicate(a: dict, b: dict, **thresholds) -> bool:
+    return decide(a, b, **thresholds) is not None
 
 
 def candidate_pairs(rows: list[dict], focus: set[str] | None = None, neighbours: dict[str, list[str]] | None = None):
@@ -308,10 +319,19 @@ def assign_canonical(rows: list[dict], pairs: Iterable[tuple[str, str]]) -> list
     return changes
 
 
+def link_with_evidence(rows: list[dict], focus: set[str] | None = None,
+                       neighbours: dict[str, list[str]] | None = None, **thresholds) -> tuple[list[tuple[str, str]], list[dict]]:
+    links = []
+    for a, b in candidate_pairs(rows, focus, neighbours):
+        ev = decide(a, b, **thresholds)
+        if ev:
+            links.append({"a": a["id"], "b": b["id"], **ev})
+    return assign_canonical(rows, [(k["a"], k["b"]) for k in links]), links
+
+
 def link(rows: list[dict], focus: set[str] | None = None, neighbours: dict[str, list[str]] | None = None,
          **thresholds) -> list[tuple[str, str]]:
-    pairs = [(a["id"], b["id"]) for a, b in candidate_pairs(rows, focus, neighbours) if is_duplicate(a, b, **thresholds)]
-    return assign_canonical(rows, pairs)
+    return link_with_evidence(rows, focus, neighbours, **thresholds)[0]
 
 
 def nearest_neighbours(ids: list[str], matrix, focus_ids: list[str], k: int = 15, floor: float = 0.80) -> dict[str, list[str]]:
@@ -354,8 +374,10 @@ def run(store, run_id: int, embedder=None, *, full: bool = False, log=print) -> 
         matrix = np.asarray([r["embedding"] for r in with_emb], dtype=np.float32)
         focus_ids = ids if focus is None else [i for i in ids if i in focus]
         neighbours = nearest_neighbours(ids, matrix, focus_ids)
-    changes = link(rows, focus, neighbours)
+    changes, links = link_with_evidence(rows, focus, neighbours)
     n = store.set_canonical(changes)
+    from datetime import datetime, timezone
+    store.save_links(links, run_id, datetime.now(timezone.utc))
     log(f"dedupe: {len(rows)} live rows, {len(with_emb)} embedded, {len(focus) if focus else len(rows)} focus, "
-        f"{n} canonical assignments updated")
+        f"{len(links)} links, {n} canonical assignments updated")
     return n

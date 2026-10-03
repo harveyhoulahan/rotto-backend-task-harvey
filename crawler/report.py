@@ -20,6 +20,12 @@ def write_exports(store: Store, out_dir: str, *, run_id: int, started_at: dateti
             n += 1
     os.replace(tmp, jobs_path)
 
+    dup_path = os.path.join(out_dir, "duplicates.jsonl")
+    with open(dup_path + ".tmp", "w", encoding="utf-8") as fh:
+        for row in store.iter_links():
+            fh.write(dumps(dict(row)) + "\n")
+    os.replace(dup_path + ".tmp", dup_path)
+
     c = store.run_counts(run_id)
     gb = c["requests_bytes"] / 1e9
     report = {
