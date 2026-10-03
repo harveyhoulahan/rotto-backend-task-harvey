@@ -12,7 +12,7 @@ from .queries import CITIES, KEYWORDS, UK_TOWNS
 SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 POSTING = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{}"
 PAGE = 10
-TPR = os.getenv("LINKEDIN_TPR", "r86400")
+TPR = os.getenv("LINKEDIN_TPR", "r604800")
 
 
 def search_url(location: str, keywords: str, page: int) -> str:

@@ -33,8 +33,8 @@ services:
       PROXY_USERNAME: ${PROXY_USERNAME:-}
       PROXY_PASSWORD: ${PROXY_PASSWORD:-}
       SOURCES: ${SOURCES:-reed,linkedin,indeed}
-      MAX_RUN_MINUTES: ${MAX_RUN_MINUTES:-180}
-      MAX_RUN_MB: ${MAX_RUN_MB:-1500}
+      MAX_RUN_MINUTES: ${MAX_RUN_MINUTES:-60}
+      MAX_RUN_MB: ${MAX_RUN_MB:-800}
       MAX_DETAILS_PER_SOURCE: ${MAX_DETAILS_PER_SOURCE:-2000}
       WORKERS: ${WORKERS:-4}
       WORKERS_LINKEDIN: ${WORKERS_LINKEDIN:-8}
@@ -51,6 +51,7 @@ services:
     volumes:
       - ./output:/app/output
       - ./logs:/app/logs
+      - ./data:/app/data
 
 volumes:
   pgdata:

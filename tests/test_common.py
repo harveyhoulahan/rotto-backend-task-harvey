@@ -121,3 +121,31 @@ def test_block_classifier_ignores_marker_words_inside_job_text():
     signin = "<html><head><title>Sign In | Indeed Accounts</title></head><body>" + "a" * 300 + "</body></html>"
     assert Fetcher.classify(200, signin, {}, None) == ("blocked", "login_wall")
     assert Fetcher.classify(200, "<title>Sign Language Interpreter jobs</title>" + "b" * 300, {}, None) == ("ok", None)
+
+
+def test_proxy_host_may_carry_scheme_and_port(monkeypatch):
+    from crawler.config import load_proxy
+    monkeypatch.delenv("PROXY_URL", raising=False)
+    monkeypatch.setenv("PROXY_USERNAME", "u")
+    monkeypatch.setenv("PROXY_PASSWORD", "p")
+    for host, port_env, want in (("pr.example.io", None, ("pr.example.io", 7777)),
+                                 ("pr.example.io", "8000", ("pr.example.io", 8000)),
+                                 ("pr.example.io:9000", None, ("pr.example.io", 9000)),
+                                 ("http://pr.example.io:9001", "1", ("pr.example.io", 9001))):
+        monkeypatch.setenv("PROXY_HOST", host)
+        if port_env:
+            monkeypatch.setenv("PROXY_PORT", port_env)
+        else:
+            monkeypatch.delenv("PROXY_PORT", raising=False)
+        p = load_proxy()
+        assert (p.host, p.port) == want
+        assert p.url("s").endswith(f"@{want[0]}:{want[1]}")
+
+
+def test_double_escaped_markup_in_source_text_becomes_plain_text():
+    from crawler.parse.common import html_to_text
+    src = ("<div><p>The ideal candidate:</p>&lt;ul data-editing-info=\"{&quot;a&quot;:true}\"&gt;<p>Life actuary</p>"
+           "<p>the Service Standard&amp;#39;s rules, salary &lt; £40k, 3 &lt;5 years</p></div>")
+    out = html_to_text(src)
+    assert "<ul" not in out and "&#39;" not in out and "Standard's" in out
+    assert "salary < £40k" in out and "3 <5 years" in out

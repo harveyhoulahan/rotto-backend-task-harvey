@@ -13,7 +13,7 @@ from .base import Ctx, reconcile_cards, store_full
 from .queries import CITIES, KEYWORDS, UK_TOWNS
 
 BATCH = int(os.getenv("INDEED_DESC_BATCH", "15"))
-FROMAGE = os.getenv("INDEED_FROMAGE", "1")
+FROMAGE = os.getenv("INDEED_FROMAGE", "3")
 
 
 def search_url(location: str, keywords: str) -> str:

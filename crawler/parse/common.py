@@ -1,6 +1,7 @@
 """Field normalisers shared by the board parsers. Pure functions; None when the source gives nothing usable."""
 from __future__ import annotations
 
+import html as _html
 import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -10,6 +11,9 @@ from bs4 import BeautifulSoup, NavigableString
 _BLOCK = {"p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "table",
           "section", "article", "header", "footer", "blockquote", "pre", "dd", "dt", "dl"}
 _DROP = {"script", "style", "noscript", "svg", "button", "form", "input", "nav", "iframe", "template"}
+
+
+_LEFTOVER_TAG = re.compile(r"</?(?:ul|ol|li|p|div|span|br|strong|b|i|em|u|a|font|h[1-6]|table|tr|td|th|tbody|thead)\b[^<>]{0,400}>", re.I)
 
 
 def html_to_text(html: str | None, root_selector: str | None = None) -> str | None:
@@ -40,7 +44,7 @@ def html_to_text(html: str | None, root_selector: str | None = None) -> str | No
                 walk(child)
 
     walk(node)
-    text = "".join(parts)
+    text = _LEFTOVER_TAG.sub("", _html.unescape("".join(parts)))
     text = text.replace("\xa0", " ")
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)

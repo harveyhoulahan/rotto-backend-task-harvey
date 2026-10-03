@@ -52,12 +52,15 @@ def load_proxy() -> Proxy | None:
         if p.hostname and user and pw:
             return Proxy(p.scheme or "http", p.hostname, p.port or 7777, user, pw)
         return None
-    host = os.getenv("PROXY_HOST")
+    host = (os.getenv("PROXY_HOST") or "").strip()
     user = os.getenv("PROXY_USERNAME")
     pw = os.getenv("PROXY_PASSWORD")
-    if host and user and pw:
-        return Proxy("http", host, _env_int("PROXY_PORT", 7777), user, pw)
-    return None
+    if not (host and user and pw):
+        return None
+    p = urlsplit(host if "://" in host else "http://" + host)
+    if not p.hostname:
+        return None
+    return Proxy(p.scheme or "http", p.hostname, p.port or _env_int("PROXY_PORT", 7777), user, pw)
 
 
 @dataclass(frozen=True)
