@@ -1,67 +1,70 @@
 {
-  "started_at": "2026-10-03T05:12:07.684331+00:00",
-  "finished_at": "2026-10-03T05:36:40.304915+00:00",
-  "requests_total": 4954,
-  "requests_blocked": 105,
+  "started_at": "2026-10-03T05:46:41.517449+00:00",
+  "finished_at": "2026-10-03T06:35:03.504566+00:00",
+  "requests_total": 6253,
+  "requests_blocked": 12,
   "requests_by_status": {
-    "200": 4850,
-    "401": 1,
-    "403": 78,
-    "429": 23,
-    "error": 2
+    "200": 6234,
+    "403": 11,
+    "429": 1,
+    "error": 7
   },
   "jobs_by_source": {
-    "indeed": 8834,
-    "linkedin": 2360,
-    "reed": 3404
+    "linkedin": 6029,
+    "reed": 3669,
+    "indeed": 11775
   },
-  "duplicates_linked": 813,
-  "jobs_new": 6510,
+  "duplicates_linked": 1260,
+  "jobs_new": 6875,
   "jobs_removed": 0,
-  "jobs_changed": 718,
-  "estimated_cost_usd": 2.007,
-  "proxy_gb": 0.2509,
+  "jobs_changed": 812,
+  "estimated_cost_usd": 1.4219,
+  "proxy_gb": 0.1777,
   "proxy_usd_per_gb_assumed": 8.0,
-  "distinct_canonical_jobs": 13785,
+  "distinct_canonical_jobs": 20213,
   "jobs_reappeared": 0,
-  "rows_exported": 14598,
-  "status": "stopped: byte budget",
+  "rows_exported": 21473,
+  "status": "stopped: reed byte budget, linkedin detail cap, indeed byte budget",
   "sources": {
     "reed": {
-      "list_pages": 91,
-      "cards": 2363,
-      "details": 2289,
+      "list_pages": 44,
+      "cards": 1140,
+      "details": 1026,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "changed": 1408,
-        "seen": 1631,
-        "new": 805
+        "changed": 1030,
+        "seen": 586,
+        "new": 265
       },
       "stop_reason": "byte budget"
     },
     "linkedin": {
-      "list_pages": 234,
-      "cards": 2317,
-      "details": 1359,
+      "list_pages": 447,
+      "cards": 4436,
+      "details": 4005,
       "removed": 0,
-      "skipped_non_uk": 0,
+      "skipped_non_uk": 1,
       "events": {
-        "seen": 958,
-        "new": 1356
+        "seen": 881,
+        "new": 3669,
+        "changed": 213
       },
-      "stop_reason": "byte budget"
+      "stop_reason": "detail cap",
+      "non_uk_samples": [
+        "Greater Bournemouth Area"
+      ]
     },
     "indeed": {
-      "list_pages": 576,
-      "cards": 7886,
-      "details": 4349,
+      "list_pages": 469,
+      "cards": 6137,
+      "details": 3531,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "seen": 2712,
-        "new": 4349,
-        "changed": 7
+        "seen": 3002,
+        "changed": 70,
+        "new": 2941
       },
       "stop_reason": "byte budget"
     }

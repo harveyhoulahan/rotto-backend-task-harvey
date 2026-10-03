@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from collections.abc import Callable
 
 from .. import dedupe
 from ..config import Settings
-from ..db import Store, list_hash, job_id
+from ..db import Store, job_id, list_hash
 from ..http import Fetcher
 from ..parse.common import is_uk_workplace
 
@@ -25,6 +25,7 @@ class Ctx:
     s: Settings
     details_fetched: int = 0
     workers: int = 0
+    max_details: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
     stats: dict = field(default_factory=lambda: {
         "list_pages": 0, "cards": 0, "details": 0, "removed": 0, "skipped_non_uk": 0,
@@ -40,7 +41,7 @@ class Ctx:
         if self.fetcher.budget.exhausted():
             self.stats["stop_reason"] = self.fetcher.budget.exhausted()
             return False
-        if self.details_fetched >= self.s.max_details_per_source:
+        if self.details_fetched >= (self.max_details or self.s.max_details_per_source):
             self.stats["stop_reason"] = "detail cap"
             return False
         return True
