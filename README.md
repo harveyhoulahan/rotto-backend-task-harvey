@@ -50,8 +50,10 @@ title similarity, location agreement and no salary conflict; union-find assigns 
 - Reed: no challenge; list pages carry structured cards in `__NEXT_DATA__`, details carry JSON-LD.
 - Every request rotates both the exit IP (proxy session) and the browser TLS profile (`IMPERSONATE_PROFILES`), and the
   profile is logged per request so block rates can be compared per fingerprint. Worker, detail and re-check caps are per board (`WORKERS`, `WORKERS_<BOARD>`, `MAX_DETAILS_<BOARD>`, `STALE_RECHECK_<BOARD>`): LinkedIn's cheap fragments on fresh IPs run wider than Indeed's sticky sessions. Measured on Indeed: only the Chrome
-  profile passes (the four others were challenged every time), and keeping one IP and cookie jar for ~12 requests per
-  worker (`STICKY_REQUESTS_INDEED`) cut its block rate from ~9% to ~1%; LinkedIn and Reed sit at 0% on fresh IPs. Blocks back off 20 s/40 s; a run stops
+  profile passes (the four others were challenged every time), and keeping one IP and cookie jar for a run of requests per
+  worker (`STICKY_REQUESTS_INDEED`) cut its block rate from ~9% to ~1%. Challenges fall almost only on the first request
+  of a fresh IP (15–32% of first requests, under 0.6% afterwards), so sessions run 40 requests and a first-request
+  challenge retries on a new IP after 3 s rather than backing off; LinkedIn and Reed sit at 0% on fresh IPs. Blocks back off 20 s/40 s; a run stops
   cleanly at its byte or time budget and the next run resumes from the least-recently crawled queries.
 - Not used: Indeed's internal GraphQL API (`apis.indeed.com/graphql`, needs Indeed's client key), CAPTCHA services,
   accounts, or any proxy other than the one provided.

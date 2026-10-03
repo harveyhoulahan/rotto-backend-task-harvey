@@ -238,7 +238,7 @@ class Fetcher:
                 self.rotate()
                 if self.sticky_n > 0:
                     self._drop_thread_session()
-            fresh_ip = self.proxy is not None and not self.sticky and self.sticky_n == 0
+            fresh_ip = self.proxy is not None and not self.sticky and (self.sticky_n == 0 or getattr(self._tl, "count", 0) <= 1)
             base = (3.0 if fresh_ip else 20.0) if rate_signal else 5.0
             time.sleep(base * (2 ** (attempt - 1)) * random.uniform(0.8, 1.2))
         return last  # type: ignore[return-value]
