@@ -120,3 +120,12 @@ def test_source_yields_from_requests_and_events(store):
                        "session_tag": "chrome", "status": 200, "bytes": 5000, "latency_ms": 1, "outcome": "ok",
                        "block_reason": None, "error": None})
     assert store.source_yields(run) == {"reed": (1, 5000)}
+
+
+def test_run_budget_scales_with_last_yield_within_floor_and_ceiling():
+    from crawler.main import run_budget_mb
+    assert run_budget_mb(85, {}, 40000, 0.4) == 85
+    assert run_budget_mb(85, {"a": (4000, 100_000_000)}, 40000, 0.4) == 85
+    assert run_budget_mb(85, {"a": (2000, 100_000_000)}, 40000, 0.4) == 42.5
+    assert run_budget_mb(85, {"a": (100, 100_000_000)}, 40000, 0.4) == 34.0
+    assert run_budget_mb(85, {"a": (9000, 100_000_000)}, 0, 0.4) == 85

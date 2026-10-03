@@ -87,6 +87,8 @@ class Settings:
     source_shares: dict = field(default_factory=lambda: _shares(os.getenv("SOURCE_SHARES", "auto")))
     share_floor: float = field(default_factory=lambda: _env_float("SHARE_FLOOR", 0.10))
     max_total_gb: float = field(default_factory=lambda: _env_float("MAX_TOTAL_GB", 0.0))
+    reference_new_per_gb: float = field(default_factory=lambda: _env_float("REFERENCE_NEW_PER_GB", 0.0))
+    min_run_fraction: float = field(default_factory=lambda: _env_float("MIN_RUN_FRACTION", 0.4))
 
 
 def _shares(raw: str) -> dict:

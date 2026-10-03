@@ -32,6 +32,17 @@ def auto_shares(yields: dict[str, tuple[int, int]], names: list[str], floor: flo
     return {n: round(floor + (1 - len(names) * floor) * y[n] / total, 4) for n in names}
 
 
+def run_budget_mb(max_mb: float, yields: dict[str, tuple[int, int]], reference_per_gb: float, floor: float) -> float:
+    """Spend in proportion to how productive the last run was: max_mb scaled by (new jobs per GB) / reference,
+    clamped to [floor, 1]. With no reference or no history the ceiling applies."""
+    new = sum(n for n, _ in yields.values())
+    nbytes = sum(b for _, b in yields.values())
+    if not reference_per_gb or not nbytes:
+        return max_mb
+    factor = min(1.0, max(floor, (new / (nbytes / 1e9)) / reference_per_gb))
+    return round(max_mb * factor, 1)
+
+
 def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budget: Budget, stop: threading.Event,
                  log_dir: str, share: float) -> dict:
     module, sticky = SOURCES[name]
@@ -93,13 +104,13 @@ def main() -> int:
             print("No proxy configured: set PROXY_URL or PROXY_HOST/PROXY_PORT/PROXY_USERNAME/PROXY_PASSWORD "
                   "(or pass --allow-no-proxy to crawl from this machine's own IP). Nothing was requested.")
             return 2
+        prev = store.last_finished_run()
+        yields = store.source_yields(prev) if prev else {}
+        run_mb = run_budget_mb(s.max_run_mb, yields, s.reference_new_per_gb, s.min_run_fraction)
         print(f"run {run_id}: sources={sources} proxy={'yes' if proxy else 'NO'} "
-              f"budget={s.max_run_mb:.0f}MB/{s.max_run_minutes:.0f}min details<={s.max_details_per_source}/source")
-        budget = Budget(int(s.max_run_mb * 1e6), s.max_run_minutes * 60)
-        shares = s.source_shares or {}
-        if not shares:
-            prev = store.last_finished_run()
-            shares = auto_shares(store.source_yields(prev) if prev else {}, sources, s.share_floor)
+              f"budget={run_mb:.0f}MB/{s.max_run_minutes:.0f}min details<={s.max_details_per_source}/source")
+        budget = Budget(int(run_mb * 1e6), s.max_run_minutes * 60)
+        shares = s.source_shares or auto_shares(yields, sources, s.share_floor)
         print(f"byte shares: {shares}")
         stop = threading.Event()
 
@@ -113,12 +124,13 @@ def main() -> int:
             futs = {name: pool.submit(crawl_source, name, s.database_url, run_id, started, s, proxy, budget, stop,
                                       s.log_dir, shares.get(name, 1 / len(sources))) for name in sources if name in SOURCES}
             stats["shares"] = shares
+            stats["budget_mb"] = run_mb
             for name, f in futs.items():
                 stats[name] = f.result()
         if stop.is_set():
             status = "interrupted"
-        elif budget.exhausted() or all(st.get("stop_reason") for k, st in stats.items() if k != "shares"):
-            status = "stopped: " + (budget.exhausted() or ", ".join(f"{k} {v.get('stop_reason')}" for k, v in stats.items() if k != "shares"))
+        elif budget.exhausted() or all(st.get("stop_reason") for k, st in stats.items() if k in SOURCES):
+            status = "stopped: " + (budget.exhausted() or ", ".join(f"{k} {v.get('stop_reason')}" for k, v in stats.items() if k in SOURCES))
 
         dedupe.run(store, run_id, Embedder.from_env())
 

@@ -83,6 +83,16 @@ measured yield y_i = new jobs / bytes: share_i = floor + (1 - n·floor) · y_i /
 board keeps doing lifecycle checks. Shares used are in `report.json` under `sources.shares`. A fixed split still works:
 `SOURCE_SHARES=linkedin=0.45,indeed=0.30,reed=0.25`.
 
+## Spending in step with new jobs
+
+`MAX_RUN_MB` is a ceiling. With `REFERENCE_NEW_PER_GB` set, a run's budget is the ceiling scaled by the previous
+run's new jobs per GB over that reference, floored at `MIN_RUN_FRACTION` (0.4) so lifecycle checks never stop: when
+the boards have little new to offer, the crawler spends less rather than re-reading what it has. The loop
+(`scripts/loop.sh`) starts one run per `LOOP_PERIOD_S` (hourly) measured from run start, so hourly spend is bounded by
+the ceiling whatever the run's duration. Measured across the three boards, UK postings visible to the crawler arrive
+at roughly 15k a day (LinkedIn ~5k, Indeed ~6k, Reed ~3.5k by posted date), which at measured yields costs about
+700 MB a day to capture plus ~150 MB of lifecycle re-checks: the steady-state floor the ceiling is set above.
+
 ## Cost
 
 `estimated_cost_usd` = wire GB × `PROXY_USD_PER_GB` (default 8). `MAX_TOTAL_GB` stops a run before it starts once the
