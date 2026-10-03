@@ -106,6 +106,8 @@ def fetch_detail(ctx: Ctx, card: dict, url: str, parse: Callable[[str], dict], *
         return "unknown"
     job = dict(card)
     job.update({k: v for k, v in parsed["job"].items() if v is not None or k not in job})
+    if card.get("_posted_exact") and card.get("posted_at"):
+        job["posted_at"] = card["posted_at"]
     return store_full(ctx, job)
 
 

@@ -76,6 +76,7 @@ def test_linkedin_search_cards():
     assert c["title"] == "Senior Python Developer" and c["company"] == "Acme Analytics"
     assert c["location"] == "Manchester, England, United Kingdom"
     assert c["company_logo_url"].endswith("acme.png") and c["_posted_text"] == "2026-10-01"
+    assert c["posted_at"] == datetime(2026, 10, 1, tzinfo=timezone.utc) and c["_posted_exact"]
 
 
 def test_linkedin_posting():

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 
 from bs4 import BeautifulSoup
 
@@ -60,6 +60,9 @@ def parse_search(html: str) -> list[dict]:
         }
         if job["company_logo_url"] and job["company_logo_url"].startswith("data:"):
             job["company_logo_url"] = None
+        if time_el is not None and time_el.get("datetime"):
+            job["posted_at"] = parse_posted_at(time_el["datetime"], datetime.now(UTC))
+            job["_posted_exact"] = job["posted_at"] is not None
         if sal_el:
             lo, hi, per = parse_salary(sal_el.get_text(" "))
             job.update(salary_min=lo, salary_max=hi, salary_period=per)
