@@ -12,4 +12,5 @@ COPY crawler/ ./crawler/
 COPY tests/ ./tests/
 
 RUN mkdir -p /app/output /app/logs
+ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 CMD ["python", "-m", "crawler.main"]
