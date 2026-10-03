@@ -52,8 +52,8 @@ title similarity, location agreement and no salary conflict; union-find assigns 
   profile is logged per request so block rates can be compared per fingerprint. Worker, detail and re-check caps are per board (`WORKERS`, `WORKERS_<BOARD>`, `MAX_DETAILS_<BOARD>`, `STALE_RECHECK_<BOARD>`): LinkedIn's cheap fragments on fresh IPs run wider than Indeed's sticky sessions. Measured on Indeed: only the Chrome
   profile passes (the four others were challenged every time), and keeping one IP and cookie jar for a run of requests per
   worker (`STICKY_REQUESTS_INDEED`) cut its block rate from ~9% to ~1%. Challenges fall almost only on the first request
-  of a fresh IP (15–32% of first requests, under 0.6% afterwards), so sessions run 40 requests and a first-request
-  challenge retries on a new IP after 3 s rather than backing off; LinkedIn and Reed sit at 0% on fresh IPs. Blocks back off 20 s/40 s; a run stops
+  of a fresh IP (15–32% of first requests, under 0.6% afterwards), so sessions run 80 requests on one IP held for 30 minutes
+  (`PROXY_SESSION_MINUTES`) and a first-request challenge retries on a new IP after 3 s rather than backing off; LinkedIn and Reed sit at 0% on fresh IPs. Blocks back off 20 s/40 s; a run stops
   cleanly at its byte or time budget and the next run resumes from the least-recently crawled queries.
 - Not used: Indeed's internal GraphQL API (`apis.indeed.com/graphql`, needs Indeed's client key), CAPTCHA services,
   accounts, or any proxy other than the one provided.
@@ -85,5 +85,6 @@ board keeps doing lifecycle checks. Shares used are in `report.json` under `sour
 
 ## Cost
 
-`estimated_cost_usd` = wire GB × `PROXY_USD_PER_GB` (default 8). Measured per 1,000 pages: Indeed search ≈ 95 MB,
+`estimated_cost_usd` = wire GB × `PROXY_USD_PER_GB` (default 8). `MAX_TOTAL_GB` stops a run before it starts once the
+bytes logged across all runs reach the cap, so an allowance is never run dry by an unattended loop. Measured per 1,000 pages: Indeed search ≈ 95 MB,
 Reed ≈ 60 MB, LinkedIn ≈ 8 MB, i.e. roughly $0.76, $0.48 and $0.06 per 1,000 pages.

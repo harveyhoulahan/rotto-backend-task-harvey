@@ -351,6 +351,11 @@ class Store:
                            FROM requests r WHERE r.run_id = %s GROUP BY r.source, r.run_id""", (run_id,))
             return {row["source"]: (int(row["new"]), int(row["bytes"])) for row in cur.fetchall()}
 
+    def total_bytes(self) -> int:
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT COALESCE(SUM(bytes), 0) AS n FROM requests")
+            return int(cur.fetchone()["n"])
+
     def last_finished_run(self) -> int | None:
         with self.conn.cursor() as cur:
             cur.execute("""SELECT id FROM crawl_runs WHERE finished_at IS NOT NULL

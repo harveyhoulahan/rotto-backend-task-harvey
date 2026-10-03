@@ -83,6 +83,11 @@ def main() -> int:
         status = "relink"
     elif not args.export_only:
         proxy = load_proxy()
+        used_gb = store.total_bytes() / 1e9
+        if s.max_total_gb and used_gb >= s.max_total_gb:
+            store.finish_run(run_id, datetime.now(timezone.utc), "proxy cap", {})
+            print(f"proxy cap: {used_gb:.2f} GB logged across all runs >= MAX_TOTAL_GB={s.max_total_gb}; nothing was requested")
+            return 3
         if proxy is None and not args.allow_no_proxy:
             store.finish_run(run_id, datetime.now(timezone.utc), "no_proxy", {})
             print("No proxy configured: set PROXY_URL or PROXY_HOST/PROXY_PORT/PROXY_USERNAME/PROXY_PASSWORD "

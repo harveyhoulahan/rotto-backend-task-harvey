@@ -30,6 +30,9 @@ class Proxy:
 
     def url(self, session_tag: str | None = None) -> str:
         user = self.username + (f"-sessid-{session_tag}" if session_tag else "")
+        minutes = os.getenv("PROXY_SESSION_MINUTES")
+        if session_tag and minutes:
+            user += f"-sesstime-{int(minutes)}"
         return f"{self.scheme}://{quote(user, safe='')}:{quote(self.password, safe='')}@{self.host}:{self.port}"
 
     def redact(self, text: str) -> str:
@@ -83,6 +86,7 @@ class Settings:
     proxy_usd_per_gb: float = field(default_factory=lambda: _env_float("PROXY_USD_PER_GB", 8.0))
     source_shares: dict = field(default_factory=lambda: _shares(os.getenv("SOURCE_SHARES", "auto")))
     share_floor: float = field(default_factory=lambda: _env_float("SHARE_FLOOR", 0.10))
+    max_total_gb: float = field(default_factory=lambda: _env_float("MAX_TOTAL_GB", 0.0))
 
 
 def _shares(raw: str) -> dict:

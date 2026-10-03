@@ -92,3 +92,14 @@ def test_html_to_text_strips_markup_and_nav():
     txt = html_to_text(html)
     assert "Home" not in txt and "Apply" not in txt and "var x" not in txt
     assert "About\n" in txt and "- Python\n- SQL" in txt and txt.endswith("Bye now.")
+
+
+def test_proxy_url_carries_session_and_lifetime(monkeypatch):
+    from crawler.config import Proxy
+    p = Proxy("http", "proxy.example", 7777, "user-cc-GB", "p@ss")
+    monkeypatch.delenv("PROXY_SESSION_MINUTES", raising=False)
+    assert p.url() == "http://user-cc-GB:p%40ss@proxy.example:7777"
+    assert "-sessid-abc" in p.url("abc") and "sesstime" not in p.url("abc")
+    monkeypatch.setenv("PROXY_SESSION_MINUTES", "30")
+    assert "user-cc-GB-sessid-abc-sesstime-30" in p.url("abc")
+    assert p.redact("user-cc-GB:p@ss failed") == "***:*** failed"
