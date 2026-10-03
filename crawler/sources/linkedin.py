@@ -24,25 +24,20 @@ def detail_url(card: dict) -> str:
     return POSTING.format(card["source_job_id"])
 
 
-def queries():
-    yield "United Kingdom", ""
-    for town in UK_TOWNS:
-        yield f"{town}, United Kingdom", ""
-    for kw in KEYWORDS:
-        if kw:
-            yield "United Kingdom", kw
+def queries() -> list[str]:
+    out = ["United Kingdom|"] + [f"{t}, United Kingdom|" for t in UK_TOWNS]
+    return out + [f"United Kingdom|{kw}" for kw in KEYWORDS if kw]
 
 
 def crawl(ctx: Ctx) -> None:
-    due = []
-    for loc, kw in queries():
+    parse = lambda card: (lambda html: P.parse_posting(html, card["source_job_id"], ctx.now))  # noqa: E731
+    for q in ctx.store.order_queries("linkedin", queries()):
         if not ctx.budget_left():
             break
-        d = paginate(ctx, lambda p, l=loc, k=kw: search_url(l, k, p), P.parse_search,
-                     max_pages=min(ctx.s.max_list_pages_per_query, 100), stop_when_known=True)
-        due.extend(d)
-        ctx.log(f"{loc} / '{kw}': {len(d)} details due (total {len(due)})")
-    ctx.log(f"list phase done: {ctx.stats['list_pages']} fragments, {ctx.stats['cards']} cards, {len(due)} due")
-    parse = lambda card: (lambda html: P.parse_posting(html, card["source_job_id"], ctx.now))  # noqa: E731
-    run_details(ctx, due, detail_url, parse)
+        loc, kw = q.split("|", 1)
+        due = paginate(ctx, lambda p, l=loc, k=kw: search_url(l, k, p), P.parse_search,
+                       max_pages=min(ctx.s.max_list_pages_per_query, 100), stop_when_known=True)
+        ctx.log(f"{loc} / '{kw}': {len(due)} details due")
+        run_details(ctx, due, detail_url, parse)
+        ctx.store.mark_query("linkedin", q, ctx.now, sum(1 for _, r in due if r == "new"))
     recheck_stale(ctx, detail_url, parse)

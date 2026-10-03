@@ -1,4 +1,11 @@
-"""Cross-board duplicate linking: company blocking, title Jaccard, simhash and hashed-vector cosine, union-find."""
+"""Cross-board duplicate linking.
+
+Candidates come from two generators: rows sharing a normalised company, and nearest neighbours in
+embedding space (MiniLM over title + company + location + description). Each candidate pair is scored
+on description similarity (embedding cosine, falling back to hashed n-gram cosine and simhash), title
+similarity, company and location agreement and salary consistency. Accepted pairs are unioned; a
+component's canonical id is its earliest-seen member, so canonical ids are stable across runs.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -10,11 +17,13 @@ from typing import Iterable
 _WORD = re.compile(r"[a-z0-9][a-z0-9+#.]*")
 _COMPANY_NOISE = re.compile(r"\b(ltd|limited|plc|llp|llc|inc|incorporated|group|holdings|uk|the|co|company|"
                             r"recruitment|recruiting|resourcing|consulting|solutions|services|international)\b")
-_TITLE_NOISE = re.compile(r"\b(m/f/d|f/m/x|urgent|hiring now|new|immediate start|\(.*?\))\b")
+_TITLE_NOISE = re.compile(r"\b(m/f/d|f/m/x|urgent|hiring now|new|immediate start)\b|\(.*?\)")
 _STOP = frozenset("the and for with you our are will this that have from your work team can all more has been "
                   "being their they them its were was not but out job role who what when where how why should would "
                   "could may about into over under after before during between through per each any we us "
                   "an a of to in on at by is it as or be if".split())
+_SENIORITY = {"senior": "snr", "sr": "snr", "snr": "snr", "junior": "jnr", "jr": "jnr", "jnr": "jnr",
+              "lead": "lead", "principal": "principal", "head": "head", "trainee": "jnr", "graduate": "jnr"}
 DIMS = 1 << 20
 
 
@@ -32,7 +41,7 @@ def norm_title(s: str | None) -> str:
         return ""
     s = _TITLE_NOISE.sub(" ", s.lower())
     s = re.sub(r"[^a-z0-9+# ]+", " ", s)
-    return " ".join(w for w in s.split() if w not in _STOP)
+    return " ".join(_SENIORITY.get(w, w) for w in s.split() if w not in _STOP)
 
 
 def tokens(text: str | None) -> list[str]:
@@ -41,9 +50,7 @@ def tokens(text: str | None) -> list[str]:
 
 def jaccard(a: Iterable[str], b: Iterable[str]) -> float:
     sa, sb = set(a), set(b)
-    if not sa or not sb:
-        return 0.0
-    return len(sa & sb) / len(sa | sb)
+    return len(sa & sb) / len(sa | sb) if sa and sb else 0.0
 
 
 def _h64(s: str) -> int:
@@ -59,10 +66,7 @@ def simhash64(text: str | None, shingle: int = 3) -> int | None:
         h = _h64(" ".join(toks[i:i + shingle]))
         for b in range(64):
             v[b] += 1 if (h >> b) & 1 else -1
-    out = 0
-    for b in range(64):
-        if v[b] > 0:
-            out |= 1 << b
+    out = sum(1 << b for b in range(64) if v[b] > 0)
     return out - (1 << 63) if out >= (1 << 63) else out
 
 
@@ -88,6 +92,10 @@ def cosine(a: dict[int, float], b: dict[int, float]) -> float:
     return sum(w * b.get(k, 0.0) for k, w in a.items())
 
 
+def dense_cosine(a, b) -> float:
+    return float(sum(x * y for x, y in zip(a, b)))
+
+
 class UnionFind:
     def __init__(self):
         self.parent: dict[str, str] = {}
@@ -105,80 +113,132 @@ class UnionFind:
             self.parent[rb] = ra
 
 
-def is_duplicate(a: dict, b: dict, *, title_jaccard: float, desc_cosine: float, simhash_bits: int) -> bool:
-    if a["id"] == b["id"]:
+def _loc_tokens(row: dict) -> set[str]:
+    return {t for t in tokens(row.get("location")) if t not in ("united", "kingdom", "uk", "england", "scotland", "wales")}
+
+
+def _same_loc(a: dict, b: dict) -> bool | None:
+    la, lb = _loc_tokens(a), _loc_tokens(b)
+    if not la or not lb:
+        return None
+    return bool(la & lb)
+
+
+def _salary_conflict(a: dict, b: dict) -> bool:
+    if a.get("salary_period") and b.get("salary_period") and a["salary_period"] != b["salary_period"]:
+        return True
+    lo_a, hi_a = a.get("salary_min"), a.get("salary_max")
+    lo_b, hi_b = b.get("salary_min"), b.get("salary_max")
+    if None in (lo_a, hi_a, lo_b, hi_b):
+        return False
+    lo_a, hi_a, lo_b, hi_b = float(lo_a), float(hi_a), float(lo_b), float(hi_b)
+    if hi_a >= lo_b and hi_b >= lo_a:
+        return False
+    gap = max(lo_b - hi_a, lo_a - hi_b)
+    return gap > 0.25 * max(hi_a, hi_b, 1.0)
+
+
+def text_similarity(a: dict, b: dict) -> float:
+    """Embedding cosine when both rows have one, else hashed n-gram cosine (simhash near-match counts as 0.95)."""
+    ea, eb = a.get("embedding"), b.get("embedding")
+    if ea and eb:
+        return dense_cosine(ea, eb)
+    da, db = a.get("description"), b.get("description")
+    if not da or not db:
+        return 0.0
+    sa, sb = a.get("simhash"), b.get("simhash")
+    if sa is not None and sb is not None and hamming(sa, sb) <= 4:
+        return 0.95
+    va = a.get("_vec") or hashed_vector(da)
+    vb = b.get("_vec") or hashed_vector(db)
+    a["_vec"], b["_vec"] = va, vb
+    return cosine(va, vb)
+
+
+def is_duplicate(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: float = 0.94,
+                 t_unknown_company: float = 0.90, title_floor: float = 0.5) -> bool:
+    if a["id"] == b["id"] or a.get("source") == b.get("source") and a["id"] == b["id"]:
         return False
     ca, cb = norm_company(a.get("company")), norm_company(b.get("company"))
-    if ca and cb and ca != cb:
+    ta, tb = norm_title(a.get("title")), norm_title(b.get("title"))
+    title_sim = 1.0 if ta and ta == tb else jaccard(ta.split(), tb.split())
+    loc = _same_loc(a, b)
+    if _salary_conflict(a, b):
         return False
-    tj = jaccard(norm_title(a.get("title")).split(), norm_title(b.get("title")).split())
-    da, db = a.get("description"), b.get("description")
-    if da and db:
-        sa, sb = a.get("simhash"), b.get("simhash")
-        near_text = sa is not None and sb is not None and hamming(sa, sb) <= simhash_bits
-        if not near_text:
-            va = a.get("_vec") or hashed_vector(da)
-            vb = b.get("_vec") or hashed_vector(db)
-            a["_vec"], b["_vec"] = va, vb
-            near_text = cosine(va, vb) >= desc_cosine
-        if near_text and (tj >= title_jaccard or (ca and ca == cb)):
-            return True
-        if ca and ca == cb and tj >= 0.9 and _same_loc(a, b) and cosine(
-                a.get("_vec") or hashed_vector(da), b.get("_vec") or hashed_vector(db)) >= 0.5:
-            return True
+    sim = text_similarity(a, b)
+    if not a.get("description") or not b.get("description"):
+        return bool(ca and ca == cb and title_sim >= 0.9 and loc is not False)
+    if loc is False and sim < 0.97:
         return False
-    return bool(ca and ca == cb and tj >= 0.9 and _same_loc(a, b))
+    if ca and cb and ca == cb:
+        return (sim >= t_same_company and title_sim >= title_floor) or sim >= 0.90 or (sim >= 0.80 and ta == tb)
+    if ca and cb:
+        return sim >= t_cross_company and title_sim >= 0.6 and loc is not False
+    return sim >= t_unknown_company and title_sim >= 0.6
 
 
-def _same_loc(a: dict, b: dict) -> bool:
-    la = tokens(a.get("location"))[:2]
-    lb = tokens(b.get("location"))[:2]
-    return bool(la) and la == lb
-
-
-def link(rows: list[dict], *, title_jaccard=0.5, desc_cosine=0.80, simhash_bits=6) -> list[tuple[str, str]]:
-    """Returns (canonical_id, id) pairs whose canonical assignment changed."""
-    uf = UnionFind()
-    by_company: dict[str, list[dict]] = defaultdict(list)
+def candidate_pairs(rows: list[dict], focus: set[str] | None = None, neighbours: dict[str, list[str]] | None = None):
+    """Yield (a, b) candidates: same normalised company, same normalised title, simhash band, or ANN neighbour."""
+    by_id = {r["id"]: r for r in rows}
+    buckets: dict[tuple, list[dict]] = defaultdict(list)
     for r in rows:
-        by_company[norm_company(r.get("company"))].append(r)
+        c = norm_company(r.get("company"))
+        if c:
+            buckets[("c", c)].append(r)
+        t = norm_title(r.get("title"))
+        if t:
+            buckets[("t", t)].append(r)
+        sh = r.get("simhash")
+        if sh is not None:
+            u = sh & ((1 << 64) - 1)
+            for band in range(4):
+                buckets[("s", band, (u >> (16 * band)) & 0xFFFF)].append(r)
+    seen: set[tuple[str, str]] = set()
 
-    def consider(cands: list[dict]):
-        buckets: dict[tuple, list[dict]] = defaultdict(list)
-        for r in cands:
-            nt = norm_title(r.get("title"))
-            buckets[("t", nt)].append(r)
-            sh = r.get("simhash")
-            if sh is not None:
-                u = sh & ((1 << 64) - 1)
-                for band in range(4):
-                    buckets[("s", band, (u >> (16 * band)) & 0xFFFF)].append(r)
-        seen_pairs = set()
-        for members in buckets.values():
-            if len(members) < 2 or len(members) > 400:
-                continue
+    def emit(a, b):
+        key = (a["id"], b["id"]) if a["id"] < b["id"] else (b["id"], a["id"])
+        if key[0] != key[1] and key not in seen:
+            seen.add(key)
+            return True
+        return False
+
+    for members in buckets.values():
+        if len(members) < 2 or len(members) > 500:
+            continue
+        if focus is not None:
+            focal = [m for m in members if m["id"] in focus]
+            others = members
+            for a in focal:
+                for b in others:
+                    if emit(a, b):
+                        yield a, b
+        else:
             for i in range(len(members)):
                 for j in range(i + 1, len(members)):
-                    a, b = members[i], members[j]
-                    key = (a["id"], b["id"]) if a["id"] < b["id"] else (b["id"], a["id"])
-                    if key in seen_pairs or uf.find(a["id"]) == uf.find(b["id"]):
-                        continue
-                    seen_pairs.add(key)
-                    if is_duplicate(a, b, title_jaccard=title_jaccard, desc_cosine=desc_cosine,
-                                    simhash_bits=simhash_bits):
-                        uf.union(a["id"], b["id"])
+                    if emit(members[i], members[j]):
+                        yield members[i], members[j]
+    for jid, nbrs in (neighbours or {}).items():
+        a = by_id.get(jid)
+        if not a:
+            continue
+        for nid in nbrs:
+            b = by_id.get(nid)
+            if b and emit(a, b):
+                yield a, b
 
-    for company, members in by_company.items():
-        if company:
-            consider(members)
-    anon = by_company.get("", [])
-    if anon:
-        consider(anon + [r for c, ms in by_company.items() if c for r in ms if r.get("simhash") is not None][:20000])
 
+def assign_canonical(rows: list[dict], pairs: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Union existing groups with new pairs; return (canonical_id, id) changes."""
+    uf = UnionFind()
+    for r in rows:
+        if r.get("canonical_job_id"):
+            uf.union(r["canonical_job_id"], r["id"])
+    for a, b in pairs:
+        uf.union(a, b)
     groups: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
         groups[uf.find(r["id"])].append(r)
-    changes: list[tuple[str, str]] = []
+    changes = []
     for members in groups.values():
         canon = min(members, key=lambda r: (r.get("first_seen_at") or 0, r["id"]))["id"]
         for r in members:
@@ -187,3 +247,56 @@ def link(rows: list[dict], *, title_jaccard=0.5, desc_cosine=0.80, simhash_bits=
     for r in rows:
         r.pop("_vec", None)
     return changes
+
+
+def link(rows: list[dict], focus: set[str] | None = None, neighbours: dict[str, list[str]] | None = None,
+         **thresholds) -> list[tuple[str, str]]:
+    pairs = [(a["id"], b["id"]) for a, b in candidate_pairs(rows, focus, neighbours) if is_duplicate(a, b, **thresholds)]
+    return assign_canonical(rows, pairs)
+
+
+def nearest_neighbours(ids: list[str], matrix, focus_ids: list[str], k: int = 15, floor: float = 0.80) -> dict[str, list[str]]:
+    """Brute-force cosine neighbours (unit vectors) for the focus rows against every live row."""
+    import numpy as np
+    if not ids or not focus_ids:
+        return {}
+    index = {jid: i for i, jid in enumerate(ids)}
+    out: dict[str, list[str]] = {}
+    rows = [index[j] for j in focus_ids if j in index]
+    for start in range(0, len(rows), 512):
+        chunk = rows[start:start + 512]
+        sims = matrix[chunk] @ matrix.T
+        for r, i in enumerate(chunk):
+            s = sims[r]
+            top = np.argpartition(-s, min(k, len(s) - 1))[:k + 1]
+            out[ids[i]] = [ids[j] for j in top if j != i and s[j] >= floor]
+    return out
+
+
+def run(store, run_id: int, embedder=None, *, full: bool = False, log=print) -> int:
+    """Embed rows that need it, link duplicates for rows touched this run (or all with full=True)."""
+    if embedder is not None:
+        while True:
+            batch = store.rows_needing_embedding(256)
+            if not batch:
+                break
+            from .embed import text_for
+            vecs = embedder.encode([text_for(r) for r in batch])
+            store.set_embeddings([(v, r["id"]) for r, v in zip(batch, vecs)])
+    rows = store.live_for_dedupe()
+    focus = None if full else store.touched_ids(run_id)
+    if focus is not None and not focus:
+        return 0
+    neighbours = None
+    with_emb = [r for r in rows if r.get("embedding")]
+    if with_emb and (focus is None or any(r["id"] in focus for r in with_emb)):
+        import numpy as np
+        ids = [r["id"] for r in with_emb]
+        matrix = np.asarray([r["embedding"] for r in with_emb], dtype=np.float32)
+        focus_ids = ids if focus is None else [i for i in ids if i in focus]
+        neighbours = nearest_neighbours(ids, matrix, focus_ids)
+    changes = link(rows, focus, neighbours)
+    n = store.set_canonical(changes)
+    log(f"dedupe: {len(rows)} live rows, {len(with_emb)} embedded, {len(focus) if focus else len(rows)} focus, "
+        f"{n} canonical assignments updated")
+    return n

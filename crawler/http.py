@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from curl_cffi import CurlInfo
 from curl_cffi import requests as cffi_requests
 
 from .config import Proxy, Settings
@@ -75,7 +76,7 @@ class Fetcher:
         self._lock = threading.Lock()
         self._last_request = 0.0
         self._session_tag = self._new_tag() if sticky else None
-        self._session = cffi_requests.Session(impersonate=impersonate) if sticky else None
+        self._session = cffi_requests.Session(impersonate=impersonate, use_thread_local_curl=False) if sticky else None
         self._log_path = log_path
         self.stop = threading.Event()
 
@@ -92,7 +93,7 @@ class Fetcher:
                         self._session.close()
                 except Exception:
                     pass
-                self._session = cffi_requests.Session(impersonate=self.impersonate)
+                self._session = cffi_requests.Session(impersonate=self.impersonate, use_thread_local_curl=False)
 
     def _proxies(self) -> dict | None:
         if not self.proxy:
@@ -147,18 +148,16 @@ class Fetcher:
             status = None
             text, nbytes, hdr, final_url, err = "", 0, {}, None, None
             try:
-                client = self._session if self._session is not None else cffi_requests
-                kwargs = dict(headers=hdrs, proxies=self._proxies(), timeout=self.s.request_timeout_s,
-                              allow_redirects=True)
-                if self._session is None:
-                    kwargs["impersonate"] = self.impersonate
-                r = client.get(url, **kwargs)
+                client = self._session or cffi_requests.Session(impersonate=self.impersonate, use_thread_local_curl=False)
+                r = client.get(url, headers=hdrs, proxies=self._proxies(), timeout=self.s.request_timeout_s,
+                               allow_redirects=True)
                 status = r.status_code
                 hdr = {k.lower(): v for k, v in r.headers.items()}
-                cl = hdr.get("content-length")
-                nbytes = (int(cl) if cl and cl.isdigit() else len(r.content)) + 600
+                nbytes = _wire_bytes(client, r)
                 text = r.text if isinstance(r.text, str) else r.content.decode("utf-8", "replace")
                 final_url = str(r.url)
+                if client is not self._session:
+                    client.close()
             except Exception as e:  # noqa: BLE001
                 err = f"{type(e).__name__}: {e}"
                 if self.proxy:
@@ -196,6 +195,26 @@ class Fetcher:
                     fh.write(json.dumps({**rec, "ts": rec["ts"].isoformat()}, ensure_ascii=False) + "\n")
             except OSError:
                 pass
+
+
+_COMPRESSION = {"br": 0.15, "gzip": 0.22, "deflate": 0.22}
+
+
+def _wire_bytes(session, r) -> int:
+    """Bytes across the proxy: curl's own count when available, else content-length, else the decoded size
+    scaled by a typical ratio for the declared encoding; plus ~1 KB of headers both ways."""
+    try:
+        c = session.curl
+        n = int(c.getinfo(CurlInfo.SIZE_DOWNLOAD_T)) + int(c.getinfo(CurlInfo.HEADER_SIZE)) + int(c.getinfo(CurlInfo.REQUEST_SIZE))
+        if n > 0:
+            return n
+    except Exception:  # noqa: BLE001
+        pass
+    cl = r.headers.get("content-length")
+    if cl and cl.isdigit():
+        return int(cl) + 1000
+    enc = (r.headers.get("content-encoding") or "").lower()
+    return int(len(r.content) * _COMPRESSION.get(enc, 1.0)) + 1000
 
 
 def _error_class(err: str) -> str:

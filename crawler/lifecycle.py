@@ -95,7 +95,6 @@ def run_fixture(path: str, dsn: str, verbose: bool = True) -> int:
     runs = fx.get("runs") or fx.get("crawls") or fx
     if not isinstance(runs, list):
         sys.exit("fixture has no runs list")
-    s = settings()
     store = Store(dsn)
     store.reset_for_tests()
     failures = 0
@@ -113,9 +112,7 @@ def run_fixture(path: str, dsn: str, verbose: bool = True) -> int:
             jid = r.get("id") or job_id(r["source"], str(r["source_job_id"]))
             store.mark_removed(run_id, jid, now, r.get("evidence") or r.get("reason") or "fixture")
         if not run.get("cut_short"):
-            changes = dedupe.link(store.live_for_dedupe(), title_jaccard=s.dedupe_title_jaccard,
-                                  desc_cosine=s.dedupe_desc_cosine, simhash_bits=s.dedupe_simhash_bits)
-            store.set_canonical(changes)
+            dedupe.run(store, run_id, None, full=True, log=lambda *_: None)
         counts = store.run_counts(run_id)
         store.finish_run(run_id, now, "interrupted" if run.get("cut_short") else "ok", counts)
 

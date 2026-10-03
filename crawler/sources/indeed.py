@@ -21,28 +21,38 @@ def descs_url(jks: list[str]) -> str:
     return f"{P.BASE}/rpc/jobdescs?jks=" + ",".join(jks)
 
 
+def queries() -> list[str]:
+    return [f"{loc}|{kw}" for kw in KEYWORDS for loc in UK_TOWNS]
+
+
 def crawl(ctx: Ctx) -> None:
     due: dict[str, dict] = {}
     expired: list[str] = []
-    for loc in UK_TOWNS:
-        for kw in KEYWORDS:
-            if not ctx.budget_left():
-                break
-            r = ctx.fetcher.get(search_url(loc, kw), kind="list")
-            ctx.stats["list_pages"] += 1
-            if r.outcome != "ok":
-                ctx.log(f"{loc} / '{kw}': {r.outcome} {r.block_reason or r.error or ''}")
-                if r.outcome == "blocked":
-                    ctx.fetcher.rotate()
-                continue
-            cards = P.parse_search(r.text, ctx.now)
-            live = [c for c in cards if not c["_expired"]]
-            expired.extend(c["source_job_id"] for c in cards if c["_expired"])
-            for card, _reason in reconcile_cards(ctx, live):
-                due.setdefault(card["source_job_id"], card)
-            if len(due) >= BATCH * 4:
-                _fetch_descriptions(ctx, due)
-        ctx.log(f"{loc}: {ctx.stats['cards']} cards so far, {len(due)} pending details")
+    done = 0
+    for q in ctx.store.order_queries("indeed", queries()):
+        if not ctx.budget_left():
+            break
+        loc, kw = q.split("|", 1)
+        r = ctx.fetcher.get(search_url(loc, kw), kind="list")
+        ctx.stats["list_pages"] += 1
+        if r.outcome != "ok":
+            ctx.log(f"{loc} / '{kw}': {r.outcome} {r.block_reason or r.error or ''}")
+            if r.outcome == "blocked":
+                ctx.fetcher.rotate()
+            continue
+        cards = P.parse_search(r.text, ctx.now)
+        live = [c for c in cards if not c["_expired"]]
+        expired.extend(c["source_job_id"] for c in cards if c["_expired"])
+        new = 0
+        for card, reason in reconcile_cards(ctx, live):
+            due.setdefault(card["source_job_id"], card)
+            new += reason == "new"
+        ctx.store.mark_query("indeed", q, ctx.now, new)
+        done += 1
+        if len(due) >= BATCH * 4:
+            _fetch_descriptions(ctx, due)
+        if done % 25 == 0:
+            ctx.log(f"{done} searches, {ctx.stats['cards']} cards, {ctx.stats['details']} descriptions stored")
     _fetch_descriptions(ctx, due)
     for jk in expired:
         jid = f"indeed:{jk}"
@@ -58,8 +68,7 @@ def _fetch_descriptions(ctx: Ctx, due: dict[str, dict]) -> None:
         if not ctx.budget_left():
             return
         chunk = jks[i:i + BATCH]
-        r = ctx.fetcher.get(descs_url(chunk), kind="detail", headers={"Accept": "application/json, text/javascript, */*",
-                                                                      "Referer": f"{P.BASE}/jobs"})
+        r = ctx.fetcher.get(descs_url(chunk), kind="detail")
         ctx.details_fetched += 1
         if r.outcome != "ok" and not (r.status == 200 and r.text.startswith("{")):
             ctx.log(f"jobdescs batch {r.outcome} {r.block_reason or r.error or ''}")

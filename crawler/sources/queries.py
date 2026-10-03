@@ -1,7 +1,7 @@
-"""Query facets shared by the boards. Breadth comes from towns x keywords; each board applies its own paging."""
+"""Query facets shared by the boards: towns, big-city districts and keywords. Each board applies its own paging."""
 import os
 
-UK_TOWNS = [t for t in os.getenv("UK_TOWNS", "").split("|") if t] or [
+CITIES = [
     "London", "Manchester", "Birmingham", "Leeds", "Glasgow", "Edinburgh", "Liverpool", "Bristol", "Sheffield",
     "Newcastle upon Tyne", "Nottingham", "Leicester", "Cardiff", "Belfast", "Coventry", "Bradford", "Brighton",
     "Hull", "Plymouth", "Southampton", "Portsmouth", "Reading", "Oxford", "Cambridge", "Milton Keynes", "Aberdeen",
@@ -11,7 +11,63 @@ UK_TOWNS = [t for t in os.getenv("UK_TOWNS", "").split("|") if t] or [
     "Wrexham", "Derry", "Lisburn", "Middlesbrough", "Blackpool", "Doncaster", "Wakefield", "Stockport", "Oldham",
     "Telford", "Gloucester", "Cheltenham", "Lincoln", "Worcester", "Bath", "Chester", "Carlisle", "Maidstone",
     "Canterbury", "Colchester", "Southend-on-Sea", "Stevenage", "Harrogate", "Salisbury", "Taunton", "Truro",
+    "Perth", "Stirling", "Falkirk", "Paisley", "Ayr", "Dunfermline", "Bangor", "Newry", "Armagh", "Barnsley",
+    "Rotherham", "Grimsby", "Scunthorpe", "Mansfield", "Chesterfield", "Burton upon Trent", "Walsall", "Dudley",
+    "Solihull", "Sutton Coldfield", "Redditch", "Kidderminster", "Hereford", "Shrewsbury", "Stafford", "Crewe",
+    "Macclesfield", "Wigan", "Blackburn", "Burnley", "Lancaster", "Barrow-in-Furness", "Kendal", "Darlington",
+    "Durham", "Hartlepool", "Gateshead", "South Shields", "Hexham", "Scarborough", "Bridlington", "Beverley",
+    "Halifax", "Keighley", "Dewsbury", "Castleford", "Pontefract", "Loughborough", "Rugby", "Nuneaton", "Kettering",
+    "Corby", "Wellingborough", "Bedford", "Hemel Hempstead", "St Albans", "Harlow", "Basildon", "Romford",
+    "Dartford", "Gravesend", "Tonbridge", "Ashford", "Folkestone", "Dover", "Margate", "Hastings", "Eastbourne",
+    "Worthing", "Horsham", "Woking", "Farnborough", "Aldershot", "Winchester", "Andover", "Salisbury", "Poole",
+    "Weymouth", "Yeovil", "Bridgwater", "Weston-super-Mare", "Newton Abbot", "Torquay", "Barnstaple", "Falmouth",
+    "Penzance", "St Austell", "Bodmin", "Stroud", "Cirencester", "Banbury", "Bicester", "Witney", "Abingdon",
+    "Newbury", "Bracknell", "Maidenhead", "High Wycombe", "Aylesbury", "Hitchin", "Letchworth", "Huntingdon",
+    "Ely", "Kings Lynn", "Great Yarmouth", "Lowestoft", "Bury St Edmunds", "Newmarket", "Haverhill", "Sudbury",
 ]
+
+DISTRICTS = {
+    "London": [
+        "Croydon", "Bromley", "Ealing", "Enfield", "Barnet", "Brent", "Camden", "Hackney", "Islington", "Lambeth",
+        "Lewisham", "Greenwich", "Southwark", "Wandsworth", "Westminster", "Hammersmith", "Fulham", "Kensington",
+        "Chelsea", "Tower Hamlets", "Newham", "Redbridge", "Havering", "Barking", "Waltham Forest", "Haringey",
+        "Harrow", "Hillingdon", "Hounslow", "Richmond upon Thames", "Kingston upon Thames", "Merton", "Sutton",
+        "Bexley", "Canary Wharf", "Stratford", "Shoreditch", "Soho", "Mayfair", "Holborn", "Victoria", "Paddington",
+        "Wembley", "Wimbledon", "Clapham", "Brixton", "Peckham", "Woolwich", "Ilford", "Walthamstow", "Uxbridge",
+        "Heathrow", "Twickenham", "Finchley", "Wood Green", "Tottenham", "Edgware", "Stanmore", "Barnet",
+    ],
+    "Manchester": ["Salford", "Trafford", "Altrincham", "Sale", "Stretford", "Didsbury", "Chorlton", "Prestwich",
+                   "Bury", "Rochdale", "Ashton-under-Lyne", "Tameside", "Eccles", "Swinton", "Wythenshawe",
+                   "Media City", "Spinningfields", "Ancoats", "Cheadle", "Wilmslow", "Leigh", "Atherton"],
+    "Birmingham": ["Edgbaston", "Erdington", "Harborne", "Selly Oak", "Kings Heath", "Moseley", "Perry Barr",
+                   "Handsworth", "Aston", "Digbeth", "Jewellery Quarter", "Longbridge", "Northfield", "Castle Vale",
+                   "Sheldon", "Yardley", "Smethwick", "West Bromwich", "Oldbury", "Halesowen", "Birmingham Airport"],
+    "Leeds": ["Headingley", "Morley", "Pudsey", "Horsforth", "Garforth", "Rothwell", "Otley", "Wetherby", "Yeadon",
+              "Armley", "Seacroft", "Beeston", "Holbeck", "Hunslet", "Roundhay", "Moortown"],
+    "Glasgow": ["Paisley", "Clydebank", "East Kilbride", "Hamilton", "Motherwell", "Cumbernauld", "Bearsden",
+                "Rutherglen", "Govan", "Partick", "Shawlands", "Finnieston", "Hillington", "Renfrew"],
+    "Edinburgh": ["Leith", "Livingston", "Musselburgh", "Dalkeith", "Corstorphine", "Portobello", "Newington",
+                  "Granton", "Gorgie", "South Gyle", "Edinburgh Park"],
+    "Liverpool": ["Bootle", "Birkenhead", "Wallasey", "Kirkby", "Huyton", "Prescot", "St Helens", "Speke",
+                  "Aintree", "Crosby", "Garston", "Knowsley", "Wavertree", "Anfield"],
+    "Bristol": ["Clifton", "Bedminster", "Filton", "Avonmouth", "Keynsham", "Kingswood", "Portishead",
+                "Bradley Stoke", "Emersons Green", "Fishponds", "Southmead", "Brislington"],
+    "Sheffield": ["Rotherham", "Meadowhall", "Hillsborough", "Ecclesall", "Attercliffe", "Dore", "Chapeltown",
+                  "Stocksbridge", "Mosborough", "Crystal Peaks"],
+    "Newcastle upon Tyne": ["Gateshead", "Jesmond", "Gosforth", "Byker", "Wallsend", "North Shields", "Tynemouth",
+                            "Cramlington", "Washington", "Team Valley", "Cobalt Business Park", "Longbenton"],
+    "Nottingham": ["Beeston", "West Bridgford", "Arnold", "Carlton", "Hucknall", "Long Eaton", "Clifton",
+                   "Bulwell", "Mapperley", "Sherwood", "Lenton"],
+    "Leicester": ["Oadby", "Wigston", "Hinckley", "Market Harborough", "Melton Mowbray", "Glenfield",
+                  "Braunstone", "Beaumont Leys", "Hamilton", "Evington"],
+    "Cardiff": ["Barry", "Penarth", "Caerphilly", "Pontypridd", "Llanishen", "Cardiff Bay", "Canton", "Roath",
+                "Culverhouse Cross", "St Mellons"],
+    "Belfast": ["Lisburn", "Newtownabbey", "Bangor", "Holywood", "Dundonald", "Carrickfergus", "Antrim",
+                "Titanic Quarter", "Finaghy"],
+}
+
+UK_TOWNS = [t for t in os.getenv("UK_TOWNS", "").split("|") if t] or list(dict.fromkeys(
+    CITIES + [d for ds in DISTRICTS.values() for d in ds]))
 
 KEYWORDS = [k for k in os.getenv("KEYWORDS", "").split("|") if k] or [
     "", "nurse", "care assistant", "support worker", "teacher", "teaching assistant", "chef", "kitchen",
@@ -27,4 +83,22 @@ KEYWORDS = [k for k in os.getenv("KEYWORDS", "").split("|") if k] or [
     "cnc", "welder", "fitter", "surveyor", "civil engineer", "mechanical engineer", "electrical engineer",
     "scientist", "laboratory", "research", "graduate", "apprentice", "intern", "part time", "weekend",
     "night shift", "remote", "work from home", "hybrid", "contract", "temporary", "director", "head of",
+    "store manager", "shop assistant", "cashier", "supervisor", "team leader", "coordinator", "officer",
+    "advisor", "agent", "specialist", "associate", "executive", "trainee", "assistant", "clerk", "planner",
+    "buyer", "merchandiser", "account manager", "business development", "telesales", "call centre",
+    "bus driver", "hgv driver", "van driver", "courier", "logistics", "fleet", "transport", "rail",
+    "aviation", "cabin crew", "pilot", "hotel", "hospitality", "bar", "events", "catering", "cook",
+    "midwife", "paramedic", "radiographer", "physiotherapist", "occupational therapist", "psychologist",
+    "counsellor", "mental health", "dental nurse", "optometrist", "veterinary", "pharmacy", "gp",
+    "lecturer", "tutor", "early years", "sen", "headteacher", "librarian", "charity", "fundraising",
+    "housing", "council", "nhs", "civil service", "police", "prison", "army", "defence", "firefighter",
+    "cleaning", "facilities", "caretaker", "groundsman", "gardener", "landscaper", "painter", "decorator",
+    "carpenter", "joiner", "bricklayer", "roofer", "scaffolder", "plasterer", "tiler", "glazier",
+    "site manager", "quantity surveyor", "estimator", "project engineer", "health and safety", "environmental",
+    "energy", "renewables", "oil and gas", "utilities", "water", "telecoms", "network engineer", "devops",
+    "cloud", "cyber security", "data engineer", "data scientist", "machine learning", "product manager",
+    "ux", "frontend", "backend", "full stack", "java", "python", "javascript", ".net", "php", "sql",
+    "test", "qa", "business analyst", "scrum master", "crm", "salesforce", "sap", "erp", "it manager",
+    "legal", "compliance", "risk", "audit", "tax", "actuary", "underwriter", "claims", "mortgage",
+    "wealth", "investment", "trader", "fund", "treasury", "credit", "collections", "fraud",
 ]

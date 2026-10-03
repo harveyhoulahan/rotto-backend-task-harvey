@@ -30,6 +30,9 @@ class Ctx:
         print(f"[{self.source}] {datetime.now().strftime('%H:%M:%S')} {msg}", flush=True)
 
     def budget_left(self) -> bool:
+        if self.fetcher.stop.is_set():
+            self.stats["stop_reason"] = "stopped"
+            return False
         if self.fetcher.budget.exhausted():
             self.stats["stop_reason"] = self.fetcher.budget.exhausted()
             return False

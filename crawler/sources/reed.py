@@ -25,15 +25,13 @@ def detail_url(card: dict) -> str:
 
 
 def crawl(ctx: Ctx) -> None:
-    due = []
-    for town in UK_TOWNS:
+    parse = lambda card: (lambda html: P.parse_detail(html, card["url"], ctx.now))  # noqa: E731
+    for town in ctx.store.order_queries("reed", UK_TOWNS):
         if not ctx.budget_left():
             break
-        d = paginate(ctx, lambda p, t=town: list_url(t, p), P.parse_list,
-                     max_pages=ctx.s.max_list_pages_per_query, stop_when_known=True)
-        due.extend(d)
-        ctx.log(f"{town}: {len(d)} details due (total {len(due)})")
-    ctx.log(f"list phase done: {ctx.stats['list_pages']} pages, {ctx.stats['cards']} cards, {len(due)} details due")
-    parse = lambda card: (lambda html: P.parse_detail(html, card["url"], ctx.now))  # noqa: E731
-    run_details(ctx, due, detail_url, parse)
+        due = paginate(ctx, lambda p, t=town: list_url(t, p), P.parse_list,
+                       max_pages=ctx.s.max_list_pages_per_query, stop_when_known=True)
+        ctx.log(f"{town}: {len(due)} details due")
+        run_details(ctx, due, detail_url, parse)
+        ctx.store.mark_query("reed", town, ctx.now, sum(1 for _, r in due if r == "new"))
     recheck_stale(ctx, detail_url, parse)

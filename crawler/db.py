@@ -36,8 +36,10 @@ CREATE TABLE IF NOT EXISTS jobs (
     list_hash        text,
     simhash          bigint,
     removal_evidence text,
+    embedding         real[],
     UNIQUE (source, source_job_id)
 );
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS embedding real[];
 CREATE INDEX IF NOT EXISTS jobs_source_live_idx ON jobs (source) WHERE removed_at IS NULL;
 CREATE INDEX IF NOT EXISTS jobs_canonical_idx ON jobs (canonical_job_id);
 CREATE INDEX IF NOT EXISTS jobs_last_seen_idx ON jobs (source, last_seen_at);
@@ -67,6 +69,15 @@ CREATE TABLE IF NOT EXISTS requests (
     error        text
 );
 CREATE INDEX IF NOT EXISTS requests_run_idx ON requests (run_id);
+
+CREATE TABLE IF NOT EXISTS query_state (
+    source      text NOT NULL,
+    query       text NOT NULL,
+    last_run_at timestamptz,
+    last_new    int,
+    runs        int NOT NULL DEFAULT 0,
+    PRIMARY KEY (source, query)
+);
 
 CREATE TABLE IF NOT EXISTS job_events (
     id      bigserial PRIMARY KEY,
@@ -190,9 +201,42 @@ class Store:
 
     def live_for_dedupe(self) -> list[dict]:
         with self.conn.cursor() as cur:
-            cur.execute("""SELECT id, source, title, company, location, description, simhash,
-                                  canonical_job_id, first_seen_at FROM jobs WHERE removed_at IS NULL""")
+            cur.execute("""SELECT id, source, title, company, location, description, simhash, embedding,
+                                  salary_min, salary_max, salary_period, canonical_job_id, first_seen_at
+                           FROM jobs WHERE removed_at IS NULL""")
             return cur.fetchall()
+
+    def rows_needing_embedding(self, limit: int) -> list[dict]:
+        with self.conn.cursor() as cur:
+            cur.execute("""SELECT id, title, company, location, description FROM jobs
+                           WHERE embedding IS NULL AND description IS NOT NULL AND removed_at IS NULL LIMIT %s""", (limit,))
+            return cur.fetchall()
+
+    def set_embeddings(self, pairs: list[tuple[list[float], str]]) -> None:
+        with self.conn.cursor() as cur:
+            cur.executemany("UPDATE jobs SET embedding=%s WHERE id=%s", pairs)
+        self.conn.commit()
+
+    def order_queries(self, source: str, queries: list[str]) -> list[str]:
+        """Least recently crawled first; never-crawled queries lead. Ties keep the given order."""
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT query, last_run_at FROM query_state WHERE source=%s", (source,))
+            seen = {r["query"]: r["last_run_at"] for r in cur.fetchall()}
+        epoch = datetime.min.replace(tzinfo=timezone.utc)
+        return sorted(queries, key=lambda q: (seen.get(q) or epoch, queries.index(q)))
+
+    def mark_query(self, source: str, query: str, now: datetime, new: int) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute("""INSERT INTO query_state (source, query, last_run_at, last_new, runs) VALUES (%s,%s,%s,%s,1)
+                           ON CONFLICT (source, query) DO UPDATE SET last_run_at=EXCLUDED.last_run_at,
+                               last_new=EXCLUDED.last_new, runs=query_state.runs+1""", (source, query, now, new))
+        self.conn.commit()
+
+    def touched_ids(self, run_id: int) -> set[str]:
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT DISTINCT job_id FROM job_events WHERE run_id=%s AND event IN ('new','changed','reappeared')",
+                        (run_id,))
+            return {r["job_id"] for r in cur.fetchall()}
 
     def observe(self, run_id: int, job: dict, now: datetime, *, full: bool) -> str:
         """Reconcile one sighting; full=True when the detail page was parsed. Returns new|changed|seen|reappeared."""
@@ -240,11 +284,13 @@ class Store:
                        posted_at=%(posted_at)s, description=%(description)s, content_hash=%(content_hash)s,
                        last_seen_at=%(now)s, removed_at=NULL, removal_evidence=NULL,
                        detail_fetched_at=COALESCE(%(detail_fetched_at)s, detail_fetched_at),
-                       list_hash=%(list_hash)s, simhash=COALESCE(%(simhash)s, simhash)
+                       list_hash=%(list_hash)s, simhash=COALESCE(%(simhash)s, simhash),
+                       embedding=CASE WHEN %(reembed)s THEN NULL ELSE embedding END
                    WHERE id=%(id)s""",
                 {**{k: merged.get(k) for k in CONTENT_FIELDS}, "id": jid, "url": merged["url"],
                  "content_hash": new_hash, "now": now, "detail_fetched_at": now if full else None,
-                 "list_hash": list_hash(merged), "simhash": job.get("simhash")})
+                 "list_hash": list_hash(merged), "simhash": job.get("simhash"), "reappeared": reappeared,
+                 "reembed": content_changed})
             if reappeared:
                 event = "reappeared"
                 self._event(cur, run_id, jid, now, event, {"changed": changed_fields})

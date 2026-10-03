@@ -81,10 +81,6 @@ class Settings:
     request_timeout_s: float = field(default_factory=lambda: _env_float("REQUEST_TIMEOUT_S", 30.0))
     proxy_usd_per_gb: float = field(default_factory=lambda: _env_float("PROXY_USD_PER_GB", 8.0))
 
-    dedupe_title_jaccard: float = field(default_factory=lambda: _env_float("DEDUPE_TITLE_JACCARD", 0.5))
-    dedupe_desc_cosine: float = field(default_factory=lambda: _env_float("DEDUPE_DESC_COSINE", 0.80))
-    dedupe_simhash_bits: int = field(default_factory=lambda: _env_int("DEDUPE_SIMHASH_BITS", 6))
-
 
 def settings() -> Settings:
     return Settings()

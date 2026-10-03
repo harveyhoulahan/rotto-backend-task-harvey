@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from . import dedupe
 from .config import load_proxy, settings
 from .db import Store
+from .embed import Embedder
 from .http import Budget, Fetcher
 from .report import write_exports
 from .sources import indeed, linkedin, reed
@@ -87,12 +88,7 @@ def main() -> int:
         elif budget.exhausted():
             status = f"stopped: {budget.exhausted()}"
 
-        print("linking duplicates…")
-        rows = store.live_for_dedupe()
-        changes = dedupe.link(rows, title_jaccard=s.dedupe_title_jaccard, desc_cosine=s.dedupe_desc_cosine,
-                              simhash_bits=s.dedupe_simhash_bits)
-        n = store.set_canonical(changes)
-        print(f"dedupe: {len(rows)} live rows, {n} canonical assignments updated")
+        dedupe.run(store, run_id, Embedder.from_env())
 
     finished = datetime.now(timezone.utc)
     report = write_exports(store, s.output_dir, run_id=run_id, started_at=started, finished_at=finished,
