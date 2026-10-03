@@ -94,6 +94,36 @@ def label(n: int) -> None:
     store.close()
 
 
+LINKS = os.path.join("analysis", "link_labels.jsonl")
+
+
+def label_links(n: int) -> None:
+    """Precision of the links actually made: a random sample of current dedupe_links, judged by Jev."""
+    cl = client()
+    store = Store(settings().database_url)
+    with store.conn.cursor() as cur:
+        cur.execute("SELECT a, b, sim, rule FROM dedupe_links ORDER BY random() LIMIT %s", (n,))
+        links = cur.fetchall()
+        cur.execute("SELECT * FROM jobs WHERE id = ANY(%s)", ([x for l in links for x in (l["a"], l["b"])],))
+        rows = {r["id"]: r for r in cur.fetchall()}
+    os.makedirs("analysis", exist_ok=True)
+    yes = 0
+    with open(LINKS, "a", encoding="utf-8") as fh:
+        for l in links:
+            a, b = rows.get(l["a"]), rows.get(l["b"])
+            if not a or not b:
+                continue
+            answers = ask(cl, "LISTING A\n" + fmt(a) + "\n\nLISTING B\n" + fmt(b), PAIR_QUESTIONS)
+            same = answers["same_job"] >= 0.7
+            yes += same
+            fh.write(json.dumps({"a": a["id"], "b": b["id"], "sim": l["sim"], "rule": l["rule"], "jev": answers}) + "\n")
+            if not same:
+                print(f"FP? {a['id']} ~ {b['id']} sim={l['sim']:.2f} jev={answers['same_job']:.2f} | "
+                      f"{a['title'][:40]} @ {a.get('company')} [{a.get('location')}] vs {b['title'][:40]} @ {b.get('company')} [{b.get('location')}]")
+    print(f"{len(links)} links judged, {yes} same job -> precision {yes / max(1, len(links)):.3f}")
+    store.close()
+
+
 def report(threshold: float = 0.7) -> None:
     recs = [json.loads(line) for line in open(LABELS, encoding="utf-8")]
     store = Store(settings().database_url)
@@ -144,10 +174,13 @@ if __name__ == "__main__":
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--qa", action="store_true")
+    ap.add_argument("--links", action="store_true", help="judge a random sample of current links")
     args = ap.parse_args()
     if args.report:
         report()
     elif args.qa:
         qa(args.n)
+    elif args.links:
+        label_links(args.n)
     else:
         label(args.n)

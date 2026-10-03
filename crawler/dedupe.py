@@ -23,7 +23,8 @@ _STOP = frozenset("the and for with you our are will this that have from your wo
                   "could may about into over under after before during between through per each any we us "
                   "an a of to in on at by is it as or be if".split())
 _SENIORITY = {"senior": "snr", "sr": "snr", "snr": "snr", "junior": "jnr", "jr": "jnr", "jnr": "jnr",
-              "lead": "lead", "principal": "principal", "head": "head", "trainee": "jnr", "graduate": "jnr"}
+              "lead": "lead", "principal": "principal", "head": "head", "staff": "staff", "trainee": "jnr",
+              "graduate": "jnr"}
 DIMS = 1 << 20
 
 
@@ -115,6 +116,20 @@ class UnionFind:
 
 _LOC_GENERIC = frozenset("united kingdom uk england scotland wales northern ireland great britain greater area city "
                          "county north south east west central upon on the and region metropolitan borough district".split())
+_NATION_TOWNS = {
+    "scotland": frozenset("edinburgh glasgow aberdeen dundee inverness perth stirling paisley livingston falkirk ayr kilmarnock "
+                          "dunfermline cumbernauld hamilton motherwell greenock kirkcaldy".split()),
+    "wales": frozenset("cardiff swansea newport wrexham bangor barry neath bridgend llanelli caerphilly cwmbran merthyr "
+                       "rhondda pontypridd aberystwyth carmarthen".split()),
+    "ireland": frozenset("belfast derry londonderry lisburn newry armagh bangor craigavon ballymena newtownabbey".split()),
+}
+_NATION_OF = {t: n for n, ts in _NATION_TOWNS.items() for t in ts}
+_ENGLISH_TOWNS = frozenset("london manchester birmingham leeds liverpool sheffield bristol newcastle nottingham leicester "
+                           "coventry bradford southampton portsmouth plymouth reading brighton oxford cambridge york derby "
+                           "stoke wolverhampton sunderland norwich exeter hull milton keynes luton bolton bournemouth "
+                           "peterborough swindon northampton ipswich warrington slough gloucester watford blackpool "
+                           "preston middlesbrough huddersfield oldham stockport telford chelmsford basingstoke maidstone "
+                           "colchester crawley guildford doncaster rotherham wigan salford".split())
 _POSTCODE = re.compile(r"^[a-z]{1,2}\d[a-z\d]?$|^\d[a-z]{2}$")
 
 
@@ -136,9 +151,21 @@ def _same_loc(a: dict, b: dict) -> bool | None:
     tb, fb, pb = _loc_parts(b)
     if pa and pb and not pa & pb:
         return False
+    if _nation_conflict(a, tb) or _nation_conflict(b, ta):
+        return False
     if not ta or not tb:
         return None
     return bool(ta & tb) or ta <= fb or tb <= fa
+
+
+def _nation_conflict(row: dict, other_towns: set[str]) -> bool:
+    """One side names a nation (Scotland, Wales, Northern Ireland) and the other a known town outside it."""
+    words = set(tokens(row.get("location")))
+    nations = {n for n in _NATION_TOWNS if n in words} - ({"ireland"} if "northern" not in words else set())
+    if not nations or not other_towns:
+        return False
+    known = {_NATION_OF.get(t, "england") for t in other_towns if t in _NATION_OF or t in _ENGLISH_TOWNS}
+    return bool(known) and not known & nations
 
 
 def _salary_conflict(a: dict, b: dict) -> bool:
@@ -186,13 +213,15 @@ _ROLE_NOUNS = frozenset("leader officer manager assistant executive director eng
                         "kitchen bar floor waiting housekeeping reception warehouse sales marketing finance hr".split())
 
 
-_HARD_QUALIFIERS = frozenset("day days night nights evening evenings weekend weekends morning mornings".split())
+_HARD_QUALIFIERS = frozenset("day days night nights evening evenings weekend weekends morning mornings "
+                             "snr lead head principal staff".split())
 
 
 def title_conflict(ta: str, tb: str, strict: bool = True) -> bool:
     """A qualifier or number on one side only (shift, seniority, segment, level), or different role nouns, means a
-    different role, not a reworded copy. With strict=False only shifts, numbers and role nouns count, for pairs
-    whose descriptions are near-identical."""
+    different role, not a reworded copy. With strict=False only shifts, seniority, numbers and role nouns count, for
+    pairs whose descriptions are near-identical (so part/full time, remote/hybrid or trainee wording may differ,
+    but senior/staff/lead/head/principal never do: those are different vacancies)."""
     sa, sb = set(ta.split()), set(tb.split())
     quals = _QUALIFIERS if strict else _HARD_QUALIFIERS
     if any(t in quals or t.isdigit() for t in sa ^ sb):
@@ -227,7 +256,7 @@ def decide(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: f
             if ca and ca == cb and same_title else None
     sim = text_similarity(a, b)
     near_identical = sim >= 0.95 and bool(ca) and ca == cb
-    floor = 0.0 if (near_identical and sim >= 0.98) else 0.5 if near_identical else title_floor
+    floor = min(title_floor, 0.5) if near_identical else title_floor
     titles_ok = same_title or (title_sim >= floor and not title_conflict(ta, tb, strict=not near_identical))
     if not titles_ok:
         return None

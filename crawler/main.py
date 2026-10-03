@@ -89,6 +89,7 @@ def main() -> int:
     if args.relink:
         with store.conn.cursor() as cur:
             cur.execute("UPDATE jobs SET canonical_job_id = id")
+            cur.execute("DELETE FROM dedupe_links")
         store.conn.commit()
         dedupe.run(store, run_id, Embedder.from_env(), full=True)
         status = "relink"

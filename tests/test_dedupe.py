@@ -92,13 +92,12 @@ def test_near_identical_text_tolerates_seniority_wording():
     assert not dedupe.is_duplicate(a, b)
 
 
-def test_identical_text_same_company_links_despite_unrelated_titles():
+def test_identical_text_does_not_link_unrelated_titles():
     a = row("reed:1", "Project Management Career Starter", "Newto Training", "United Kingdom", D1, 1, embedding=[1.0, 0.0])
     b = row("reed:2", "Graduate Project Manager", "Newto Training", "United Kingdom", D1, 2, embedding=[0.99, 0.1])
-    assert dedupe.is_duplicate(a, b)
-    b["embedding"] = [0.96, 0.28]
     assert not dedupe.is_duplicate(a, b)
-    b["embedding"] = [0.99, 0.1]
+    b["title"] = "Graduate Project Management Career Starter"
+    assert dedupe.is_duplicate(a, b)
     b["title"] = "Bar staff"
     a["title"] = "Kitchen staff"
     assert not dedupe.is_duplicate(a, b)
@@ -109,3 +108,25 @@ def test_normalisers():
     assert dedupe.norm_title("Senior Python Developer (m/f/d)") == dedupe.norm_title("Sr Python Developer")
     assert dedupe.cosine(dedupe.hashed_vector(D1), dedupe.hashed_vector(D1_REWORDED)) > 0.7
     assert dedupe.hamming(dedupe.simhash64(D1), dedupe.simhash64(D1)) == 0
+
+
+def _row(i, title, company="Thomson Reuters", location="London, England", desc=None):
+    text = desc or ("We are hiring an engineer to build search and ranking for legal research products. " * 12)
+    return {"id": f"x:{i}", "title": title, "company": company, "location": location, "description": text,
+            "salary_min": None, "salary_max": None, "salary_period": None}
+
+
+def test_seniority_difference_is_not_a_duplicate_even_with_identical_text():
+    from crawler.dedupe import decide
+    assert decide(_row(1, "Research Engineer"), _row(2, "Senior Research Engineer")) is None
+    assert decide(_row(3, "Staff Software Engineer"), _row(4, "Senior Software Engineer")) is None
+    assert decide(_row(5, "Research Engineer"), _row(6, "Research Engineer (Remote)")) is not None
+
+
+def test_nation_level_location_conflicts_with_an_english_town():
+    from crawler.dedupe import _same_loc, decide
+    assert _same_loc({"location": "Leeds, England"}, {"location": "Scotland, United Kingdom"}) is False
+    assert _same_loc({"location": "Glasgow"}, {"location": "Scotland, United Kingdom"}) is not False
+    assert _same_loc({"location": "Belfast"}, {"location": "Northern Ireland"}) is not False
+    assert _same_loc({"location": "Cardiff, Wales"}, {"location": "Wolverhampton"}) is False
+    assert decide(_row(7, "Tax Manager", "Broadgate", "Leeds, England"), _row(8, "Tax Manager", "Broadgate", "Scotland, United Kingdom")) is None
