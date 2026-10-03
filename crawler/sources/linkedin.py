@@ -35,7 +35,7 @@ def crawl(ctx: Ctx) -> None:
         if not ctx.budget_left():
             break
         loc, kw = q.split("|", 1)
-        due = paginate(ctx, lambda p, l=loc, k=kw: search_url(l, k, p), P.parse_search,
+        due = paginate(ctx, lambda p, loc=loc, kw=kw: search_url(loc, kw, p), P.parse_search,
                        max_pages=min(ctx.s.max_list_pages_per_query, 100), stop_when_known=True)
         ctx.log(f"{loc} / '{kw}': {len(due)} details due")
         run_details(ctx, due, detail_url, parse)

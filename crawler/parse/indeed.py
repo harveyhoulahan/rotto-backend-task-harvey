@@ -5,7 +5,8 @@ import json
 import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Iterator, Optional
+from typing import Any
+from collections.abc import Iterator
 
 from bs4 import BeautifulSoup
 
@@ -24,7 +25,7 @@ def job_url(jk: str) -> str:
     return f"{BASE}/viewjob?jk={jk}"
 
 
-def _json_after(html: str, rx: re.Pattern) -> Optional[Any]:
+def _json_after(html: str, rx: re.Pattern) -> Any | None:
     m = rx.search(html)
     if not m:
         return None
@@ -53,7 +54,7 @@ def _find(obj: Any, *keys: str) -> Any:
     return None
 
 
-def _salary_from_extracted(ex: dict | None) -> tuple[Optional[Decimal], Optional[Decimal], Optional[str]]:
+def _salary_from_extracted(ex: dict | None) -> tuple[Decimal | None, Decimal | None, str | None]:
     if not isinstance(ex, dict):
         return None, None, None
     lo, hi = ex.get("min"), ex.get("max")
@@ -132,7 +133,7 @@ def parse_search(html: str, now: datetime) -> list[dict]:
     return list(out.values())
 
 
-def parse_jobdescs(text: str) -> dict[str, Optional[str]]:
+def parse_jobdescs(text: str) -> dict[str, str | None]:
     """rpc/jobdescs?jks=a,b,c -> {jobkey: plain-text description}; keys the board omitted are absent."""
     try:
         data = json.loads(text)
@@ -232,8 +233,8 @@ def parse_viewjob(html: str, jk: str, now: datetime) -> dict:
         c = soup.select_one('[data-company-name="true"], [data-testid="inlineHeader-companyName"]')
         job["company"] = clean_text(c.get_text(" ")) if c else None
     if not job.get("location"):
-        l = soup.select_one('[data-testid="inlineHeader-companyLocation"], [data-testid="job-location"]')
-        job["location"] = clean_text(l.get_text(" ")) if l else None
+        loc_el = soup.select_one('[data-testid="inlineHeader-companyLocation"], [data-testid="job-location"]')
+        job["location"] = clean_text(loc_el.get_text(" ")) if loc_el else None
     job["description"] = description
     if not description or not job.get("title"):
         return {"status": "unknown"}

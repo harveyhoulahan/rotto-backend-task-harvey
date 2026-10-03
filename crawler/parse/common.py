@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Optional
 
 from bs4 import BeautifulSoup, NavigableString
 
@@ -13,7 +12,7 @@ _BLOCK = {"p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6"
 _DROP = {"script", "style", "noscript", "svg", "button", "form", "input", "nav", "iframe", "template"}
 
 
-def html_to_text(html: str | None, root_selector: str | None = None) -> Optional[str]:
+def html_to_text(html: str | None, root_selector: str | None = None) -> str | None:
     if not html:
         return None
     soup = BeautifulSoup(html, "lxml")
@@ -61,7 +60,7 @@ _PERIOD = re.compile(
     r"per\s+month|a\s+month|/\s*(?:month|mo)\b|monthly)", re.I)
 
 
-def _to_decimal(num: str, k: str | None) -> Optional[Decimal]:
+def _to_decimal(num: str, k: str | None) -> Decimal | None:
     try:
         d = Decimal(num.replace(",", ""))
     except InvalidOperation:
@@ -71,7 +70,7 @@ def _to_decimal(num: str, k: str | None) -> Optional[Decimal]:
     return d
 
 
-def _period(text: str) -> Optional[str]:
+def _period(text: str) -> str | None:
     m = _PERIOD.search(text)
     if not m:
         return None
@@ -89,7 +88,7 @@ def _period(text: str) -> Optional[str]:
     return None
 
 
-def parse_salary(text: str | None) -> tuple[Optional[Decimal], Optional[Decimal], Optional[str]]:
+def parse_salary(text: str | None) -> tuple[Decimal | None, Decimal | None, str | None]:
     """GBP text -> (min, max, period) with period year|day|hour|None. Weekly/monthly keep amounts, period None."""
     if not text:
         return None, None, None
@@ -130,7 +129,7 @@ _ABS_FORMATS = ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S.%f%z", "%Y
                 "%d %B %Y", "%d %b %Y", "%B %d, %Y", "%b %d, %Y", "%d/%m/%Y")
 
 
-def parse_posted_at(text: str | None, now: datetime) -> Optional[datetime]:
+def parse_posted_at(text: str | None, now: datetime) -> datetime | None:
     """Relative ('3d ago', 'Yesterday', '30+ days ago') or absolute dates -> aware UTC datetime, else None."""
     if not text:
         return None
@@ -175,7 +174,7 @@ def parse_posted_at(text: str | None, now: datetime) -> Optional[datetime]:
     return None
 
 
-def epoch_ms_to_dt(ms: int | float | None) -> Optional[datetime]:
+def epoch_ms_to_dt(ms: int | float | None) -> datetime | None:
     if not ms:
         return None
     try:
@@ -184,7 +183,7 @@ def epoch_ms_to_dt(ms: int | float | None) -> Optional[datetime]:
         return None
 
 
-def normalise_work_type(*values: str | None) -> Optional[str]:
+def normalise_work_type(*values: str | None) -> str | None:
     """Board labels -> full time | part time | contract | temporary | None."""
     text = " ".join(v for v in values if v).lower()
     if not text:
@@ -248,7 +247,7 @@ def canonical_url(url: str) -> str:
     return urlunsplit((p.scheme or "https", p.netloc, p.path, urlencode(keep), ""))
 
 
-def clean_text(s: str | None) -> Optional[str]:
+def clean_text(s: str | None) -> str | None:
     if s is None:
         return None
     s = re.sub(r"\s+", " ", str(s).replace("\xa0", " ")).strip()

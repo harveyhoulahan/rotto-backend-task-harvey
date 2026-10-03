@@ -59,7 +59,6 @@ def test_embeddings_drive_similarity_when_present():
 
 
 def test_template_postings_in_other_towns_or_roles_not_linked():
-    base = dict(company="Costa Coffee", desc=D2, seen=1)
     rows = [row("reed:1", "Barista", "Costa Coffee", "Leeds, West Yorkshire", D2, 1),
             row("reed:2", "Barista", "Costa Coffee", "Lichfield, Staffordshire", D2, 2),
             row("reed:3", "Barista Maestro", "Costa Coffee", "Leeds, West Yorkshire", D2, 3),

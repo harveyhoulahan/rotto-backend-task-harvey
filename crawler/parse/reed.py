@@ -5,7 +5,6 @@ import json
 import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
 
 from bs4 import BeautifulSoup
 
@@ -22,7 +21,7 @@ def job_url(slug: str, jid: str) -> str:
     return f"{BASE}/jobs/{slug}/{jid}"
 
 
-def _next_data(soup: BeautifulSoup) -> Optional[dict]:
+def _next_data(soup: BeautifulSoup) -> dict | None:
     node = soup.select_one("script#__NEXT_DATA__")
     if not node:
         return None
@@ -65,7 +64,7 @@ def parse_list(html: str) -> list[dict]:
     return search_results(html)["cards"]
 
 
-def _jsonld_jobposting(soup: BeautifulSoup) -> Optional[dict]:
+def _jsonld_jobposting(soup: BeautifulSoup) -> dict | None:
     for s in soup.find_all("script", type="application/ld+json"):
         try:
             data = json.loads(s.string or s.get_text() or "")
@@ -80,7 +79,7 @@ def _jsonld_jobposting(soup: BeautifulSoup) -> Optional[dict]:
     return None
 
 
-def _salary_from_jsonld(bs) -> tuple[Optional[Decimal], Optional[Decimal], Optional[str]]:
+def _salary_from_jsonld(bs) -> tuple[Decimal | None, Decimal | None, str | None]:
     if not isinstance(bs, dict):
         return None, None, None
     val = bs.get("value") if isinstance(bs.get("value"), dict) else bs

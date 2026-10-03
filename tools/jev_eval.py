@@ -64,7 +64,7 @@ def label(n: int) -> None:
     store = Store(settings().database_url)
     done = set()
     if os.path.exists(LABELS):
-        done = {json.loads(l)["pair"] for l in open(LABELS, encoding="utf-8")}
+        done = {json.loads(line)["pair"] for line in open(LABELS, encoding="utf-8")}
     os.makedirs("analysis", exist_ok=True)
     with open(LABELS, "a", encoding="utf-8") as fh:
         for a, b, sim in sample_pairs(store, n):
@@ -79,8 +79,45 @@ def label(n: int) -> None:
     store.close()
 
 
+def qa(n: int) -> None:
+    """Field QA on a random sample of live rows: Jev judges each extracted field against the description."""
+    from typesafe_sdk import Choice, TypeSafeClient
+    key = os.getenv("JEV_API_KEY")
+    if not key:
+        sys.exit("JEV_API_KEY not set")
+    client = TypeSafeClient(api_key=key, model=os.getenv("JEV_MODEL", "jev"))
+    store = Store(settings().database_url)
+    with store.conn.cursor() as cur:
+        cur.execute("SELECT * FROM jobs WHERE removed_at IS NULL ORDER BY random() LIMIT %s", (n,))
+        rows = cur.fetchall()
+    out = os.path.join("analysis", "field_qa.jsonl")
+    os.makedirs("analysis", exist_ok=True)
+    questions = {
+        "uk_workplace": Choice("Is this a job with a UK workplace, or a remote role explicitly open to UK-based workers?", ["yes", "no"]),
+        "work_type_ok": Choice("Does the stored work_type match what the description says (full time, part time, contract, temporary, or unstated)?", ["yes", "no"]),
+        "salary_ok": Choice("Does the stored salary (amounts and period) match the description, or is it correctly null when none is stated?", ["yes", "no"]),
+        "description_clean": Choice("Is the description only the job advert text, free of navigation, cookie or sign-in boilerplate?", ["yes", "no"]),
+        "title_company_ok": Choice("Do the stored title and company agree with the description?", ["yes", "no"]),
+    }
+    flagged = 0
+    with open(out, "a", encoding="utf-8") as fh:
+        for r in rows:
+            state = (f"source: {r['source']}\ntitle: {r['title']}\ncompany: {r['company']}\nlocation: {r['location']}\n"
+                     f"work_type: {r['work_type']}\nsalary: {r['salary_min']}-{r['salary_max']} {r['salary_period']}\n"
+                     f"posted_at: {r['posted_at']}\n\ndescription:\n{(r['description'] or '')[:4000]}")
+            res = client.system_one(state=state, questions=questions)
+            answers = {k: float(res.answers[k].probabilities["yes"]) for k in questions}
+            bad = [k for k, p in answers.items() if p < 0.5]
+            flagged += bool(bad)
+            fh.write(json.dumps({"id": r["id"], "answers": answers, "flags": bad}) + "\n")
+            if bad:
+                print(f"{r['id']}: {bad}")
+    print(f"{len(rows)} rows checked, {flagged} flagged -> {out}")
+    store.close()
+
+
 def report(threshold: float = 0.7) -> None:
-    recs = [json.loads(l) for l in open(LABELS, encoding="utf-8")]
+    recs = [json.loads(line) for line in open(LABELS, encoding="utf-8")]
     truth = {r["pair"]: r["jev"]["same_job"]["yes"] >= threshold for r in recs}
     tp = sum(1 for r in recs if r["rule"] and truth[r["pair"]])
     fp = sum(1 for r in recs if r["rule"] and not truth[r["pair"]])
@@ -90,7 +127,8 @@ def report(threshold: float = 0.7) -> None:
     print(f"{len(recs)} labelled pairs (Jev P(same) >= {threshold}): precision {p:.3f} recall {rc:.3f} tp={tp} fp={fp} fn={fn}")
     for lo in (0.80, 0.84, 0.86, 0.88, 0.90, 0.92, 0.94):
         pred = {r["pair"]: r["sim"] >= lo for r in recs}
-        tp = sum(1 for k in pred if pred[k] and truth[k]); fp = sum(1 for k in pred if pred[k] and not truth[k])
+        tp = sum(1 for k in pred if pred[k] and truth[k])
+        fp = sum(1 for k in pred if pred[k] and not truth[k])
         fn = sum(1 for k in pred if not pred[k] and truth[k])
         print(f"  sim >= {lo:.2f}: precision {tp / (tp + fp) if tp + fp else 0:.3f} recall {tp / (tp + fn) if tp + fn else 0:.3f}")
 
@@ -99,5 +137,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--qa", action="store_true", help="field-level QA sample instead of pair labelling")
     args = ap.parse_args()
-    report() if args.report else label(args.n)
+    if args.report:
+        report()
+    elif args.qa:
+        qa(args.n)
+    else:
+        label(args.n)

@@ -12,7 +12,7 @@ import hashlib
 import math
 import re
 from collections import defaultdict
-from typing import Iterable
+from collections.abc import Iterable
 
 _WORD = re.compile(r"[a-z0-9][a-z0-9+#.]*")
 _COMPANY_NOISE = re.compile(r"\b(ltd|limited|plc|llp|llc|inc|incorporated|group|holdings|uk|the|co|company|"
@@ -93,7 +93,7 @@ def cosine(a: dict[int, float], b: dict[int, float]) -> float:
 
 
 def dense_cosine(a, b) -> float:
-    return float(sum(x * y for x, y in zip(a, b)))
+    return float(sum(x * y for x, y in zip(a, b, strict=False)))
 
 
 class UnionFind:
@@ -332,7 +332,7 @@ def run(store, run_id: int, embedder=None, *, full: bool = False, log=print) -> 
                 break
             from .embed import text_for
             vecs = embedder.encode([text_for(r) for r in batch])
-            store.set_embeddings([(v, r["id"]) for r, v in zip(batch, vecs)])
+            store.set_embeddings([(v, r["id"]) for r, v in zip(batch, vecs, strict=True)])
     rows = store.live_for_dedupe()
     focus = None if full else store.touched_ids(run_id)
     if focus is not None and not focus:

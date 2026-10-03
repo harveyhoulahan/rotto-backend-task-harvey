@@ -19,7 +19,7 @@ class Embedder:
         self._model = None
 
     @classmethod
-    def from_env(cls) -> "Embedder | None":
+    def from_env(cls) -> Embedder | None:
         if os.getenv("DEDUPE_EMBEDDINGS", "1") == "0":
             return None
         try:

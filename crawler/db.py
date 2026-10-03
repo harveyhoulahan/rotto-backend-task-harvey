@@ -6,7 +6,8 @@ import json
 import re
 import threading
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 import psycopg
 from psycopg.rows import dict_row
@@ -199,8 +200,7 @@ class Store:
         with self.conn.cursor(name="export_cur") as cur:
             cur.itersize = 2000
             cur.execute(f"SELECT {', '.join(EXPORT_FIELDS)} FROM jobs ORDER BY id")
-            for row in cur:
-                yield row
+            yield from cur
 
     def live_for_dedupe(self) -> list[dict]:
         with self.conn.cursor() as cur:
