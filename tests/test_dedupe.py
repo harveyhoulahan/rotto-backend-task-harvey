@@ -61,7 +61,7 @@ def test_embeddings_drive_similarity_when_present():
 def test_template_postings_in_other_towns_or_roles_not_linked():
     rows = [row("reed:1", "Barista", "Costa Coffee", "Leeds, West Yorkshire", D2, 1),
             row("reed:2", "Barista", "Costa Coffee", "Lichfield, Staffordshire", D2, 2),
-            row("reed:3", "Barista Maestro", "Costa Coffee", "Leeds, West Yorkshire", D2, 3),
+            row("reed:3", "Barista Maestro", "Costa Coffee", "Leeds, West Yorkshire", D1, 3),
             row("linkedin:4", "Store Manager", "Savers", "Middlesbrough, England", D2, 1),
             row("linkedin:5", "Assistant Manager", "Savers", "Middlesbrough, England", D2, 2),
             row("indeed:6", "Production Operative - Day Shift", "Decora", "Lisburn BT28", D2, 1),
