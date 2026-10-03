@@ -1,0 +1,90 @@
+"""Runtime settings, all from environment variables. Proxy credentials are never logged."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from urllib.parse import quote, urlsplit
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Proxy:
+    scheme: str
+    host: str
+    port: int
+    username: str
+    password: str
+
+    def url(self, session_tag: str | None = None) -> str:
+        user = self.username + (f"-sessid-{session_tag}" if session_tag else "")
+        return f"{self.scheme}://{quote(user, safe='')}:{quote(self.password, safe='')}@{self.host}:{self.port}"
+
+    def redact(self, text: str) -> str:
+        out = str(text)
+        for secret in (self.password, self.username):
+            if secret:
+                out = out.replace(secret, "***")
+        return out
+
+
+def load_proxy() -> Proxy | None:
+    raw = os.getenv("PROXY_URL")
+    if raw:
+        p = urlsplit(raw if "://" in raw else "http://" + raw)
+        user = p.username or os.getenv("PROXY_USERNAME")
+        pw = p.password or os.getenv("PROXY_PASSWORD")
+        if p.hostname and user and pw:
+            return Proxy(p.scheme or "http", p.hostname, p.port or 7777, user, pw)
+        return None
+    host = os.getenv("PROXY_HOST")
+    user = os.getenv("PROXY_USERNAME")
+    pw = os.getenv("PROXY_PASSWORD")
+    if host and user and pw:
+        return Proxy("http", host, _env_int("PROXY_PORT", 7777), user, pw)
+    return None
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str = field(default_factory=lambda: os.getenv(
+        "DATABASE_URL", "postgresql://rotto:rotto@localhost:5432/rotto"))
+    sources: tuple[str, ...] = field(default_factory=lambda: tuple(
+        s.strip() for s in os.getenv("SOURCES", "reed,linkedin,indeed").split(",") if s.strip()))
+    output_dir: str = field(default_factory=lambda: os.getenv("OUTPUT_DIR", "output"))
+    log_dir: str = field(default_factory=lambda: os.getenv("LOG_DIR", "logs"))
+
+    detail_refresh_days: float = field(default_factory=lambda: _env_float("DETAIL_REFRESH_DAYS", 3.0))
+    stale_recheck_days: float = field(default_factory=lambda: _env_float("STALE_RECHECK_DAYS", 2.0))
+    stale_recheck_per_source: int = field(default_factory=lambda: _env_int("STALE_RECHECK_PER_SOURCE", 300))
+
+    max_list_pages_per_query: int = field(default_factory=lambda: _env_int("MAX_LIST_PAGES_PER_QUERY", 40))
+    max_details_per_source: int = field(default_factory=lambda: _env_int("MAX_DETAILS_PER_SOURCE", 2000))
+    max_run_mb: float = field(default_factory=lambda: _env_float("MAX_RUN_MB", 1500.0))
+    max_run_minutes: float = field(default_factory=lambda: _env_float("MAX_RUN_MINUTES", 180.0))
+
+    min_interval_s: float = field(default_factory=lambda: _env_float("MIN_INTERVAL_S", 1.5))
+    jitter_s: float = field(default_factory=lambda: _env_float("JITTER_S", 1.5))
+    max_attempts: int = field(default_factory=lambda: _env_int("MAX_ATTEMPTS", 3))
+    request_timeout_s: float = field(default_factory=lambda: _env_float("REQUEST_TIMEOUT_S", 30.0))
+    proxy_usd_per_gb: float = field(default_factory=lambda: _env_float("PROXY_USD_PER_GB", 8.0))
+
+    dedupe_title_jaccard: float = field(default_factory=lambda: _env_float("DEDUPE_TITLE_JACCARD", 0.5))
+    dedupe_desc_cosine: float = field(default_factory=lambda: _env_float("DEDUPE_DESC_COSINE", 0.80))
+    dedupe_simhash_bits: int = field(default_factory=lambda: _env_int("DEDUPE_SIMHASH_BITS", 6))
+
+
+def settings() -> Settings:
+    return Settings()

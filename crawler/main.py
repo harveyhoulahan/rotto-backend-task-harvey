@@ -1,0 +1,111 @@
+"""`make crawl`: one incremental run over the configured boards, then dedupe and export."""
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+import sys
+import threading
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+from . import dedupe
+from .config import load_proxy, settings
+from .db import Store
+from .http import Budget, Fetcher
+from .report import write_exports
+from .sources import indeed, linkedin, reed
+from .sources.base import Ctx
+
+SOURCES = {"reed": (reed, False), "linkedin": (linkedin, False), "indeed": (indeed, False)}
+
+
+def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budget: Budget, stop: threading.Event,
+                 log_dir: str) -> dict:
+    module, sticky = SOURCES[name]
+    store = Store(dsn)
+    fetcher = Fetcher(source=name, proxy=proxy, settings=s, store=store, run_id=run_id, budget=budget, sticky=sticky,
+                      log_path=os.path.join(log_dir, f"requests-{run_id}.jsonl"))
+    fetcher.stop = stop
+    ctx = Ctx(source=name, store=store, fetcher=fetcher, run_id=run_id, now=now, s=s)
+    try:
+        module.crawl(ctx)
+    except Exception as e:  # noqa: BLE001
+        ctx.stats["error"] = f"{type(e).__name__}: {proxy.redact(str(e)) if proxy else e}"[:500]
+        traceback.print_exc()
+    finally:
+        store.close()
+    return ctx.stats
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--export-only", action="store_true", help="rewrite output files from the DB, no crawling")
+    ap.add_argument("--sources", default=None, help="comma list, overrides SOURCES env")
+    ap.add_argument("--allow-no-proxy", action="store_true", help="crawl from this machine's own IP")
+    args = ap.parse_args()
+
+    s = settings()
+    os.makedirs(s.log_dir, exist_ok=True)
+    store = Store(s.database_url)
+    store.migrate()
+    started = datetime.now(timezone.utc)
+    interrupted = store.close_interrupted_runs(started)
+    if interrupted:
+        print(f"closed {interrupted} interrupted run(s); their rows are kept, nothing was removed")
+
+    run_id = store.begin_run(started)
+    sources = [x.strip() for x in (args.sources or ",".join(s.sources)).split(",") if x.strip()]
+    stats: dict = {}
+    status = "ok"
+    if not args.export_only:
+        proxy = load_proxy()
+        if proxy is None and not args.allow_no_proxy:
+            store.finish_run(run_id, datetime.now(timezone.utc), "no_proxy", {})
+            print("No proxy configured: set PROXY_URL or PROXY_HOST/PROXY_PORT/PROXY_USERNAME/PROXY_PASSWORD "
+                  "(or pass --allow-no-proxy to crawl from this machine's own IP). Nothing was requested.")
+            return 2
+        print(f"run {run_id}: sources={sources} proxy={'yes' if proxy else 'NO'} "
+              f"budget={s.max_run_mb:.0f}MB/{s.max_run_minutes:.0f}min details<={s.max_details_per_source}/source")
+        budget = Budget(int(s.max_run_mb * 1e6), s.max_run_minutes * 60)
+        stop = threading.Event()
+
+        def _sig(signum, _frame):
+            print(f"signal {signum}: finishing cleanly (rows kept, exports rewritten)")
+            stop.set()
+
+        signal.signal(signal.SIGINT, _sig)
+        signal.signal(signal.SIGTERM, _sig)
+        with ThreadPoolExecutor(max_workers=len(sources)) as pool:
+            futs = {name: pool.submit(crawl_source, name, s.database_url, run_id, started, s, proxy, budget, stop,
+                                      s.log_dir) for name in sources if name in SOURCES}
+            for name, f in futs.items():
+                stats[name] = f.result()
+        if stop.is_set():
+            status = "interrupted"
+        elif budget.exhausted():
+            status = f"stopped: {budget.exhausted()}"
+
+        print("linking duplicates…")
+        rows = store.live_for_dedupe()
+        changes = dedupe.link(rows, title_jaccard=s.dedupe_title_jaccard, desc_cosine=s.dedupe_desc_cosine,
+                              simhash_bits=s.dedupe_simhash_bits)
+        n = store.set_canonical(changes)
+        print(f"dedupe: {len(rows)} live rows, {n} canonical assignments updated")
+
+    finished = datetime.now(timezone.utc)
+    report = write_exports(store, s.output_dir, run_id=run_id, started_at=started, finished_at=finished,
+                           usd_per_gb=s.proxy_usd_per_gb, extra={"status": status, "sources": stats})
+    store.finish_run(run_id, finished, status, report)
+    store.close()
+    print(f"run {run_id} {status}: new={report['jobs_new']} changed={report['jobs_changed']} "
+          f"removed={report['jobs_removed']} linked={report['duplicates_linked']} "
+          f"requests={report['requests_total']} blocked={report['requests_blocked']} "
+          f"gb={report['proxy_gb']} est_usd={report['estimated_cost_usd']}")
+    print(f"jobs_by_source={report['jobs_by_source']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

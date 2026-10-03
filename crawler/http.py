@@ -1,0 +1,211 @@
+"""All network access. curl_cffi Chrome impersonation, proxy from env, every attempt classified and logged."""
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import string
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from curl_cffi import requests as cffi_requests
+
+from .config import Proxy, Settings
+
+UK_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-GB,en;q=0.9",
+    "Upgrade-Insecure-Requests": "1",
+}
+
+BLOCK_MARKERS = [
+    ("cf_challenge", re.compile(r"Just a moment|cf-chl|challenge-platform|_cf_chl_opt|cf_chl_", re.I)),
+    ("captcha", re.compile(r"hcaptcha|recaptcha|g-recaptcha|captcha-delivery", re.I)),
+    ("access_denied", re.compile(r"<title>\s*Access Denied|Request unsuccessful|Pardon Our Interruption", re.I)),
+    ("indeed_verification", re.compile(r"Additional Verification Required|verify you are human|Security Check - Indeed", re.I)),
+    ("login_wall", re.compile(r"<title>\s*(?:Sign (?:In|Up)[^<]*|Authenticating\.\.\.|LinkedIn Login)", re.I)),
+]
+
+
+@dataclass
+class Response:
+    url: str
+    status: int | None
+    text: str
+    bytes: int
+    latency_ms: int
+    outcome: str
+    block_reason: str | None = None
+    error: str | None = None
+    final_url: str | None = None
+    headers: dict = field(default_factory=dict)
+
+    @property
+    def ok(self) -> bool:
+        return self.outcome == "ok"
+
+
+class Budget:
+    def __init__(self, max_bytes: int, max_seconds: float):
+        self.max_bytes, self.max_seconds = max_bytes, max_seconds
+        self.bytes = 0
+        self.started = time.monotonic()
+        self._lock = threading.Lock()
+
+    def add(self, n: int) -> None:
+        with self._lock:
+            self.bytes += n
+
+    def exhausted(self) -> str | None:
+        if self.bytes >= self.max_bytes:
+            return "byte budget"
+        if time.monotonic() - self.started >= self.max_seconds:
+            return "time budget"
+        return None
+
+
+class Fetcher:
+    def __init__(self, *, source: str, proxy: Proxy | None, settings: Settings, store, run_id: int,
+                 budget: Budget, sticky: bool = False, impersonate: str = "chrome", log_path: str | None = None):
+        self.source, self.proxy, self.s, self.store, self.run_id = source, proxy, settings, store, run_id
+        self.budget, self.sticky, self.impersonate = budget, sticky, impersonate
+        self._lock = threading.Lock()
+        self._last_request = 0.0
+        self._session_tag = self._new_tag() if sticky else None
+        self._session = cffi_requests.Session(impersonate=impersonate) if sticky else None
+        self._log_path = log_path
+        self.stop = threading.Event()
+
+    @staticmethod
+    def _new_tag() -> str:
+        return "".join(random.choices(string.ascii_lowercase + string.digits, k=10))
+
+    def rotate(self) -> None:
+        with self._lock:
+            if self.sticky:
+                self._session_tag = self._new_tag()
+                try:
+                    if self._session:
+                        self._session.close()
+                except Exception:
+                    pass
+                self._session = cffi_requests.Session(impersonate=self.impersonate)
+
+    def _proxies(self) -> dict | None:
+        if not self.proxy:
+            return None
+        u = self.proxy.url(self._session_tag)
+        return {"http": u, "https": u}
+
+    def _pace(self) -> None:
+        with self._lock:
+            wait = self._last_request + self.s.min_interval_s + random.uniform(0, self.s.jitter_s) - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self._last_request = time.monotonic()
+
+    @staticmethod
+    def classify(status: int | None, text: str, headers: dict, final_url: str | None) -> tuple[str, str | None]:
+        if status is None:
+            return "error", None
+        if status in (404, 410):
+            return "not_found", None
+        if status in (401, 403, 429, 503, 999):
+            if headers.get("cf-mitigated") == "challenge" or BLOCK_MARKERS[0][1].search(text or ""):
+                return "blocked", f"http_{status}_cf_challenge"
+            if status == 401 or re.search(r"Authenticating\.\.\.|Sign In \| Indeed", text or ""):
+                return "blocked", f"http_{status}_login_wall"
+            return "blocked", f"http_{status}"
+        if 500 <= status < 600:
+            return "error", f"http_{status}"
+        if status >= 400:
+            return "error", f"http_{status}"
+        head = (text or "")[:200_000]
+        for name, rx in BLOCK_MARKERS:
+            if rx.search(head):
+                return "blocked", name
+        if final_url and re.search(r"linkedin\.com/(authwall|login|checkpoint)|indeed\.com/auth|secure\.indeed\.com", final_url):
+            return "blocked", "login_wall_redirect"
+        if not text or len(text) < 200:
+            return "empty", None
+        return "ok", None
+
+    def get(self, url: str, *, kind: str = "list", headers: dict | None = None,
+            retry_not_found: bool = False) -> Response:
+        hdrs = dict(UK_HEADERS)
+        if headers:
+            hdrs.update(headers)
+        last: Response | None = None
+        for attempt in range(1, self.s.max_attempts + 1):
+            if self.stop.is_set() or self.budget.exhausted():
+                return last or Response(url, None, "", 0, 0, "error", error="budget_exhausted")
+            self._pace()
+            t0 = time.perf_counter()
+            status = None
+            text, nbytes, hdr, final_url, err = "", 0, {}, None, None
+            try:
+                client = self._session if self._session is not None else cffi_requests
+                kwargs = dict(headers=hdrs, proxies=self._proxies(), timeout=self.s.request_timeout_s,
+                              allow_redirects=True)
+                if self._session is None:
+                    kwargs["impersonate"] = self.impersonate
+                r = client.get(url, **kwargs)
+                status = r.status_code
+                hdr = {k.lower(): v for k, v in r.headers.items()}
+                cl = hdr.get("content-length")
+                nbytes = (int(cl) if cl and cl.isdigit() else len(r.content)) + 600
+                text = r.text if isinstance(r.text, str) else r.content.decode("utf-8", "replace")
+                final_url = str(r.url)
+            except Exception as e:  # noqa: BLE001
+                err = f"{type(e).__name__}: {e}"
+                if self.proxy:
+                    err = self.proxy.redact(err)
+                err = err[:300]
+            latency = int((time.perf_counter() - t0) * 1000)
+            self.budget.add(nbytes)
+            outcome, reason = self.classify(status, text, hdr, final_url)
+            if err:
+                outcome, reason = "error", _error_class(err)
+            self._log({"run_id": self.run_id, "ts": datetime.now(timezone.utc), "source": self.source, "kind": kind,
+                       "url": url, "attempt": attempt, "session_tag": self._session_tag, "status": status,
+                       "bytes": nbytes, "latency_ms": latency, "outcome": outcome, "block_reason": reason,
+                       "error": err})
+            last = Response(url, status, text, nbytes, latency, outcome, reason, err, final_url, hdr)
+            if outcome == "ok" or (outcome == "not_found" and not retry_not_found) or outcome == "empty":
+                return last
+            if attempt == self.s.max_attempts:
+                return last
+            rate_signal = outcome == "blocked" or (err and re.search(r"ssl|eof|reset|timeout|timed out", err, re.I))
+            if outcome == "blocked" or rate_signal:
+                self.rotate()
+            base = 20.0 if rate_signal else 5.0
+            time.sleep(base * (2 ** (attempt - 1)) * random.uniform(0.8, 1.2))
+        return last  # type: ignore[return-value]
+
+    def _log(self, rec: dict) -> None:
+        try:
+            self.store.log_request(rec)
+        except Exception as e:  # noqa: BLE001
+            print(f"[warn] request log failed: {e}")
+        if self._log_path:
+            try:
+                with open(self._log_path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({**rec, "ts": rec["ts"].isoformat()}, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+
+
+def _error_class(err: str) -> str:
+    e = err.lower()
+    if "timeout" in e or "timed out" in e:
+        return "timeout"
+    if "ssl" in e or "eof" in e:
+        return "tls"
+    if "proxy" in e or "407" in e:
+        return "proxy"
+    if "reset" in e or "connection" in e:
+        return "connection"
+    return "exception"

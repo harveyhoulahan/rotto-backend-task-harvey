@@ -1,0 +1,73 @@
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from crawler.parse.common import (html_to_text, is_uk_workplace, normalise_work_type, parse_posted_at,
+                                  parse_salary)
+
+NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
+
+
+def test_salary_range_per_annum():
+    assert parse_salary("£60,000 - £70,000 per annum") == (Decimal("60000"), Decimal("70000"), "year")
+
+
+def test_salary_k_shorthand_and_hourly():
+    assert parse_salary("£40k - £45k") == (Decimal("40000"), Decimal("45000"), "year")
+    assert parse_salary("£12.50 per hour") == (Decimal("12.50"), Decimal("12.50"), "hour")
+    assert parse_salary("£450 - £500 per day") == (Decimal("450"), Decimal("500"), "day")
+
+
+def test_salary_up_to_and_from():
+    assert parse_salary("Up to £35,000 a year") == (None, Decimal("35000"), "year")
+    assert parse_salary("From £28,000 per annum") == (Decimal("28000"), None, "year")
+
+
+def test_salary_absent_or_non_gbp_period():
+    assert parse_salary("Competitive") == (None, None, None)
+    assert parse_salary(None) == (None, None, None)
+    lo, hi, per = parse_salary("£2,000 per month")
+    assert (lo, hi, per) == (Decimal("2000"), Decimal("2000"), None)
+
+
+def test_posted_relative_forms():
+    assert parse_posted_at("3d ago", NOW) == NOW - timedelta(days=3)
+    assert parse_posted_at("Posted 2 weeks ago", NOW) == NOW - timedelta(weeks=2)
+    assert parse_posted_at("30+ days ago", NOW) == NOW - timedelta(days=30)
+    assert parse_posted_at("Yesterday", NOW) == NOW - timedelta(days=1)
+    assert parse_posted_at("Just posted", NOW) == NOW
+    assert parse_posted_at("5 hours ago", NOW) == NOW - timedelta(hours=5)
+
+
+def test_posted_absolute_forms():
+    assert parse_posted_at("2026-10-01", NOW) == datetime(2026, 10, 1, tzinfo=timezone.utc)
+    assert parse_posted_at("1 October 2026", NOW) == datetime(2026, 10, 1, tzinfo=timezone.utc)
+    assert parse_posted_at("2026-10-01T09:30:00Z", NOW) == datetime(2026, 10, 1, 9, 30, tzinfo=timezone.utc)
+    assert parse_posted_at("New", NOW) is None  # no substring guessing
+
+
+def test_work_type():
+    assert normalise_work_type("Permanent, full-time") == "full time"
+    assert normalise_work_type("Contract, full-time") == "contract"
+    assert normalise_work_type("Part-time") == "part time"
+    assert normalise_work_type("Temporary") == "temporary"
+    assert normalise_work_type("FULL_TIME") == "full time"
+    assert normalise_work_type("Permanent") is None
+    assert normalise_work_type(None) is None
+
+
+def test_uk_validity():
+    assert is_uk_workplace("Manchester, England, United Kingdom")
+    assert is_uk_workplace("Leeds LS9")
+    assert is_uk_workplace("Remote, United Kingdom")
+    assert is_uk_workplace("Remote", "You must be UK-based with the right to work in the UK.")
+    assert not is_uk_workplace("Remote", "Work from anywhere in the world.")
+    assert not is_uk_workplace("Dublin, Ireland")
+    assert not is_uk_workplace("Remote")
+
+
+def test_html_to_text_strips_markup_and_nav():
+    html = """<div><nav>Home | Jobs</nav><h2>About</h2><p>Line one.</p><ul><li>Python</li><li>SQL</li></ul>
+    <script>var x=1</script><button>Apply</button><p>Bye&nbsp;now.</p></div>"""
+    txt = html_to_text(html)
+    assert "Home" not in txt and "Apply" not in txt and "var x" not in txt
+    assert "About\n" in txt and "- Python\n- SQL" in txt and txt.endswith("Bye now.")

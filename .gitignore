@@ -1,0 +1,12 @@
+probe/bodies/
+probe/requests.jsonl
+probe/summary.json
+.env
+.env.*
+__pycache__/
+*.pyc
+.venv/
+.pgdata/
+output/*.tmp
+logs/
+analysis/

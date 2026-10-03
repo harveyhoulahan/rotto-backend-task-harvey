@@ -1,0 +1,182 @@
+"""Shared crawl loop: list pages -> reconcile -> due details -> reconcile or removal evidence -> stale re-check."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Callable
+
+from .. import dedupe
+from ..config import Settings
+from ..db import Store, list_hash, job_id
+from ..http import Fetcher
+from ..parse.common import is_uk_workplace
+
+
+@dataclass
+class Ctx:
+    source: str
+    store: Store
+    fetcher: Fetcher
+    run_id: int
+    now: datetime
+    s: Settings
+    details_fetched: int = 0
+    stats: dict = field(default_factory=lambda: {
+        "list_pages": 0, "cards": 0, "details": 0, "removed": 0, "skipped_non_uk": 0,
+        "events": {}, "stop_reason": None})
+
+    def log(self, msg: str) -> None:
+        print(f"[{self.source}] {datetime.now().strftime('%H:%M:%S')} {msg}", flush=True)
+
+    def budget_left(self) -> bool:
+        if self.fetcher.budget.exhausted():
+            self.stats["stop_reason"] = self.fetcher.budget.exhausted()
+            return False
+        if self.details_fetched >= self.s.max_details_per_source:
+            self.stats["stop_reason"] = "detail cap"
+            return False
+        return True
+
+    def count(self, event: str) -> None:
+        self.stats["events"][event] = self.stats["events"].get(event, 0) + 1
+
+
+def needs_detail(state: dict | None, card: dict, now: datetime, refresh_days: float) -> str | None:
+    if state is None:
+        return "new"
+    if state["removed_at"] is not None:
+        return "reappeared"
+    if state["detail_fetched_at"] is None:
+        return "no detail yet"
+    if state["list_hash"] != list_hash(card):
+        return "list fields changed"
+    if now - state["detail_fetched_at"] > timedelta(days=refresh_days):
+        return "periodic refresh"
+    return None
+
+
+def reconcile_cards(ctx: Ctx, cards: list[dict]) -> list[tuple[dict, str]]:
+    if not cards:
+        return []
+    states = ctx.store.states(ctx.source, [c["source_job_id"] for c in cards])
+    due = []
+    for card in cards:
+        st = states.get(job_id(ctx.source, card["source_job_id"]))
+        reason = needs_detail(st, card, ctx.now, ctx.s.detail_refresh_days)
+        if st is not None:
+            ctx.count(ctx.store.observe(ctx.run_id, _public(card), ctx.now, full=False))
+        if reason:
+            due.append((card, reason))
+        ctx.stats["cards"] += 1
+    return due
+
+
+def _public(job: dict) -> dict:
+    return {k: v for k, v in job.items() if not k.startswith("_")}
+
+
+def fetch_detail(ctx: Ctx, card: dict, url: str, parse: Callable[[str], dict], *, kind: str = "detail") -> str:
+    """-> stored | removed | blocked | error | unknown | skipped_non_uk | budget"""
+    if not ctx.budget_left():
+        return "budget"
+    r = ctx.fetcher.get(url, kind=kind)
+    ctx.details_fetched += 1
+    ctx.stats["details"] += 1
+    jid = job_id(ctx.source, card["source_job_id"])
+    if r.outcome == "not_found":
+        if ctx.store.get(jid) is not None and ctx.store.mark_removed(ctx.run_id, jid, ctx.now, f"http_{r.status} on detail page"):
+            ctx.stats["removed"] += 1
+        return "removed"
+    if r.outcome != "ok":
+        return "blocked" if r.outcome == "blocked" else "error"
+    parsed = parse(r.text)
+    if parsed["status"] == "removed":
+        if ctx.store.get(jid) is not None and ctx.store.mark_removed(ctx.run_id, jid, ctx.now, parsed["evidence"]):
+            ctx.stats["removed"] += 1
+        return "removed"
+    if parsed["status"] != "ok":
+        return "unknown"
+    job = dict(card)
+    job.update({k: v for k, v in parsed["job"].items() if v is not None or k not in job})
+    return store_full(ctx, job)
+
+
+def store_full(ctx: Ctx, job: dict) -> str:
+    if not is_uk_workplace(job.get("location"), job.get("description"), job.get("_remote")):
+        ctx.stats["skipped_non_uk"] += 1
+        return "skipped_non_uk"
+    job["simhash"] = dedupe.simhash64(job.get("description"))
+    ev = ctx.store.observe(ctx.run_id, _public(job) | {"simhash": job["simhash"]}, ctx.now, full=True)
+    ctx.count(ev)
+    return "stored"
+
+
+def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[[dict], Callable[[str], dict]]) -> None:
+    before = ctx.now - timedelta(days=ctx.s.stale_recheck_days)
+    rows = ctx.store.stale_candidates(ctx.source, before, ctx.s.stale_recheck_per_source)
+    if not rows:
+        return
+    ctx.log(f"re-checking {len(rows)} stale rows (unseen since {before.date()})")
+    outcomes: dict[str, int] = {}
+    for row in rows:
+        if not ctx.budget_left():
+            break
+        card = {"source": ctx.source, "source_job_id": row["source_job_id"], "url": row["url"]}
+        res = fetch_detail(ctx, card, url_for(card), parse_for(card), kind="recheck")
+        outcomes[res] = outcomes.get(res, 0) + 1
+        if res == "blocked":
+            break
+    ctx.log(f"stale re-check outcomes: {outcomes}")
+
+
+def paginate(ctx: Ctx, pages: Callable[[int], str], parse_list: Callable[[str], list[dict]], *,
+             max_pages: int, kind: str = "list", stop_when_known: bool = False) -> list[tuple[dict, str]]:
+    """Walk a newest-first query. With stop_when_known, stop once a whole page was already seen this run,
+    since everything older was covered by a previous run (lifecycle of those rows is handled by re-checks)."""
+    due: list[tuple[dict, str]] = []
+    seen_ids: set[str] = set()
+    for page in range(max_pages):
+        if not ctx.budget_left():
+            break
+        r = ctx.fetcher.get(pages(page), kind=kind)
+        ctx.stats["list_pages"] += 1
+        if r.outcome in ("blocked", "error"):
+            ctx.log(f"list page {page} {r.outcome} ({r.block_reason or r.error}); ending this query")
+            break
+        if r.outcome in ("empty", "not_found"):
+            break
+        cards = parse_list(r.text)
+        new = [c for c in cards if c["source_job_id"] not in seen_ids]
+        if not new:
+            break
+        seen_ids.update(c["source_job_id"] for c in new)
+        page_due = reconcile_cards(ctx, new)
+        due.extend(page_due)
+        if stop_when_known and page >= 2 and not any(reason == "new" for _, reason in page_due):
+            break
+    return due
+
+
+def run_details(ctx: Ctx, due: list[tuple[dict, str]], url_for: Callable[[dict], str],
+                parse_for: Callable[[dict], Callable[[str], dict]]) -> None:
+    outcomes: dict[str, int] = {}
+    seen: set[str] = set()
+    consecutive_blocks = 0
+    t0 = time.monotonic()
+    for card, reason in due:
+        if card["source_job_id"] in seen:
+            continue
+        seen.add(card["source_job_id"])
+        if not ctx.budget_left():
+            outcomes["budget"] = outcomes.get("budget", 0) + 1
+            break
+        res = fetch_detail(ctx, card, url_for(card), parse_for(card))
+        outcomes[res] = outcomes.get(res, 0) + 1
+        consecutive_blocks = consecutive_blocks + 1 if res == "blocked" else 0
+        if consecutive_blocks >= 5:
+            ctx.log("5 consecutive blocks on detail pages; pausing 120s and rotating")
+            ctx.fetcher.rotate()
+            time.sleep(120)
+            consecutive_blocks = 0
+    ctx.log(f"details: {outcomes} in {time.monotonic() - t0:.0f}s")

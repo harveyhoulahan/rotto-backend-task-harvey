@@ -1,0 +1,104 @@
+{
+  "description": "Sample lifecycle fixture: new, unchanged, changed, removed with evidence, reappeared, cut-short run, cross-board duplicate. Replace with Rotto's public fixture when received (same loader).",
+  "runs": [
+    {
+      "name": "run 1: first sight of three listings, two of them the same job on two boards",
+      "now": "2026-10-01T08:00:00Z",
+      "observed": [
+        {"source": "reed", "source_job_id": "101", "url": "https://www.reed.co.uk/jobs/senior-python-developer/101",
+         "title": "Senior Python Developer", "company": "Acme Analytics Ltd", "location": "Manchester, Lancashire",
+         "work_type": "full time", "salary_min": 60000, "salary_max": 70000, "salary_period": "year",
+         "posted_at": "2026-09-29T00:00:00Z", "company_logo_url": null,
+         "description": "Acme Analytics is hiring a Senior Python Developer to join our data platform team in Manchester. You will design and build pipelines in Python and SQL on AWS, own services end to end, mentor two engineers and work with product on roadmap. Requirements: five years Python, Postgres, Docker, CI, strong communication. Hybrid, three days in the office. Salary 60,000 to 70,000 plus bonus and pension."},
+        {"source": "linkedin", "source_job_id": "4400000001", "url": "https://www.linkedin.com/jobs/view/4400000001/",
+         "title": "Senior Python Developer", "company": "Acme Analytics", "location": "Manchester, England, United Kingdom",
+         "work_type": "full time", "salary_min": null, "salary_max": null, "salary_period": null,
+         "posted_at": "2026-09-29T00:00:00Z", "company_logo_url": "https://media.licdn.com/dms/image/acme.png",
+         "description": "Acme Analytics is hiring a Senior Python Developer to join our data platform team in Manchester. You will design and build pipelines in Python and SQL on AWS, own services end to end, mentor two engineers and work with product on roadmap. Requirements: five years Python, Postgres, Docker, CI, strong communication. Hybrid, three days in the office. Salary 60,000 to 70,000 plus bonus and pension."},
+        {"source": "indeed", "source_job_id": "a1b2c3d4e5f60718", "url": "https://uk.indeed.com/viewjob?jk=a1b2c3d4e5f60718",
+         "title": "Warehouse Operative", "company": "Northern Logistics", "location": "Leeds LS9",
+         "work_type": "temporary", "salary_min": 12.5, "salary_max": 12.5, "salary_period": "hour",
+         "posted_at": "2026-09-30T00:00:00Z", "company_logo_url": null,
+         "description": "Temporary warehouse operative needed in Leeds for the peak season. Picking, packing and loading. Shifts Monday to Friday 6am to 2pm. Pay 12.50 per hour, weekly pay. Immediate start. No experience needed, full training given."}
+      ],
+      "expect": {
+        "report": {"jobs_new": 3, "jobs_changed": 0, "jobs_removed": 0, "duplicates_linked": 1},
+        "jobs": [
+          {"id": "reed:101", "first_seen_at": "$now", "last_seen_at": "$now", "removed_at": null, "canonical_job_id": "*"},
+          {"id": "linkedin:4400000001", "removed_at": null},
+          {"id": "indeed:a1b2c3d4e5f60718", "canonical_job_id": "indeed:a1b2c3d4e5f60718", "salary_period": "hour"}
+        ],
+        "total_jobs": 3,
+        "live_jobs": 3
+      }
+    },
+    {
+      "name": "run 2: reed listing seen again unchanged (list page only); linkedin salary edited; indeed removed with evidence",
+      "now": "2026-10-02T08:00:00Z",
+      "observed": [
+        {"source": "reed", "source_job_id": "101", "url": "https://www.reed.co.uk/jobs/senior-python-developer/101",
+         "title": "Senior Python Developer", "company": "Acme Analytics Ltd", "location": "Manchester, Lancashire",
+         "work_type": "full time", "salary_min": 60000, "salary_max": 70000, "salary_period": "year",
+         "posted_at": "2026-09-29T00:00:00Z"},
+        {"source": "linkedin", "source_job_id": "4400000001", "url": "https://www.linkedin.com/jobs/view/4400000001/",
+         "title": "Senior Python Developer", "company": "Acme Analytics", "location": "Manchester, England, United Kingdom",
+         "work_type": "full time", "salary_min": 65000, "salary_max": 75000, "salary_period": "year",
+         "posted_at": "2026-09-29T00:00:00Z", "company_logo_url": "https://media.licdn.com/dms/image/acme.png",
+         "description": "Acme Analytics is hiring a Senior Python Developer to join our data platform team in Manchester. You will design and build pipelines in Python and SQL on AWS, own services end to end, mentor two engineers and work with product on roadmap. Requirements: five years Python, Postgres, Docker, CI, strong communication. Hybrid, three days in the office. Salary 65,000 to 75,000 plus bonus and pension."}
+      ],
+      "removed": [
+        {"id": "indeed:a1b2c3d4e5f60718", "evidence": "detail page says this job has expired"}
+      ],
+      "expect": {
+        "report": {"jobs_new": 0, "jobs_changed": 1, "jobs_removed": 1},
+        "jobs": [
+          {"id": "reed:101", "first_seen_at": "2026-10-01T08:00:00Z", "last_seen_at": "$now", "removed_at": null},
+          {"id": "linkedin:4400000001", "salary_min": 65000, "salary_max": 75000, "first_seen_at": "2026-10-01T08:00:00Z"},
+          {"id": "indeed:a1b2c3d4e5f60718", "removed_at": "$now", "first_seen_at": "2026-10-01T08:00:00Z"}
+        ],
+        "total_jobs": 3,
+        "live_jobs": 2
+      }
+    },
+    {
+      "name": "run 3: crawl cut short after one page; nothing may be removed, nothing lost",
+      "now": "2026-10-03T08:00:00Z",
+      "cut_short": true,
+      "observed": [
+        {"source": "reed", "source_job_id": "102", "url": "https://www.reed.co.uk/jobs/registered-nurse/102",
+         "title": "Registered Nurse", "company": "Care Trust", "location": "Bristol, Avon",
+         "work_type": "part time", "salary_min": 32000, "salary_max": 36000, "salary_period": "year",
+         "posted_at": "2026-10-02T00:00:00Z"}
+      ],
+      "expect": {
+        "report": {"jobs_new": 1, "jobs_changed": 0, "jobs_removed": 0},
+        "jobs": [
+          {"id": "reed:101", "removed_at": null, "last_seen_at": "2026-10-02T08:00:00Z"},
+          {"id": "linkedin:4400000001", "removed_at": null},
+          {"id": "indeed:a1b2c3d4e5f60718", "removed_at": "2026-10-02T08:00:00Z"}
+        ],
+        "total_jobs": 4
+      }
+    },
+    {
+      "name": "run 4: the removed indeed listing reappears; first_seen_at preserved, removed_at cleared",
+      "now": "2026-10-04T08:00:00Z",
+      "observed": [
+        {"source": "indeed", "source_job_id": "a1b2c3d4e5f60718", "url": "https://uk.indeed.com/viewjob?jk=a1b2c3d4e5f60718",
+         "title": "Warehouse Operative", "company": "Northern Logistics", "location": "Leeds LS9",
+         "work_type": "temporary", "salary_min": 13, "salary_max": 13, "salary_period": "hour",
+         "posted_at": "2026-10-03T00:00:00Z", "company_logo_url": null,
+         "description": "Temporary warehouse operative needed in Leeds for the peak season. Picking, packing and loading. Shifts Monday to Friday 6am to 2pm. Pay 13.00 per hour, weekly pay. Immediate start. No experience needed, full training given."}
+      ],
+      "expect": {
+        "report": {"jobs_new": 0, "jobs_changed": 1, "jobs_removed": 0},
+        "jobs": [
+          {"id": "indeed:a1b2c3d4e5f60718", "removed_at": null, "first_seen_at": "2026-10-01T08:00:00Z",
+           "last_seen_at": "$now", "salary_min": 13}
+        ],
+        "total_jobs": 4,
+        "live_jobs": 4
+      }
+    }
+  ]
+}
