@@ -92,6 +92,18 @@ def test_near_identical_text_tolerates_seniority_wording():
     assert not dedupe.is_duplicate(a, b)
 
 
+def test_identical_text_same_company_links_despite_unrelated_titles():
+    a = row("reed:1", "Project Management Career Starter", "Newto Training", "United Kingdom", D1, 1, embedding=[1.0, 0.0])
+    b = row("reed:2", "Graduate Project Manager", "Newto Training", "United Kingdom", D1, 2, embedding=[0.99, 0.1])
+    assert dedupe.is_duplicate(a, b)
+    b["embedding"] = [0.96, 0.28]
+    assert not dedupe.is_duplicate(a, b)
+    b["embedding"] = [0.99, 0.1]
+    b["title"] = "Bar staff"
+    a["title"] = "Kitchen staff"
+    assert not dedupe.is_duplicate(a, b)
+
+
 def test_normalisers():
     assert dedupe.norm_company("Acme Analytics Ltd.") == dedupe.norm_company("ACME Analytics")
     assert dedupe.norm_title("Senior Python Developer (m/f/d)") == dedupe.norm_title("Sr Python Developer")

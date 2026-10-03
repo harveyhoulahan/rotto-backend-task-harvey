@@ -227,8 +227,8 @@ def decide(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: f
             if ca and ca == cb and same_title else None
     sim = text_similarity(a, b)
     near_identical = sim >= 0.95 and bool(ca) and ca == cb
-    titles_ok = same_title or (title_sim >= (0.5 if near_identical else title_floor)
-                               and not title_conflict(ta, tb, strict=not near_identical))
+    floor = 0.0 if (near_identical and sim >= 0.98) else 0.5 if near_identical else title_floor
+    titles_ok = same_title or (title_sim >= floor and not title_conflict(ta, tb, strict=not near_identical))
     if not titles_ok:
         return None
     ev = {"sim": round(sim, 4), "title_sim": round(title_sim, 3)}

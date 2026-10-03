@@ -96,6 +96,12 @@ def label(n: int) -> None:
 
 def report(threshold: float = 0.7) -> None:
     recs = [json.loads(line) for line in open(LABELS, encoding="utf-8")]
+    store = Store(settings().database_url)
+    rows = {r["id"]: r for r in store.live_for_dedupe()}
+    store.close()
+    for r in recs:
+        if r["a"] in rows and r["b"] in rows:
+            r["rule"] = dedupe.is_duplicate(rows[r["a"]], rows[r["b"]])
     truth = {r["pair"]: r["jev"]["same_job"] >= threshold for r in recs}
 
     def prf(pred):

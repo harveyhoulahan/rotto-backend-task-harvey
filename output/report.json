@@ -1,64 +1,69 @@
 {
-  "started_at": "2026-10-03T05:08:39.300945+00:00",
-  "finished_at": "2026-10-03T05:12:41.959008+00:00",
-  "requests_total": 492,
-  "requests_blocked": 48,
+  "started_at": "2026-10-03T05:12:07.684331+00:00",
+  "finished_at": "2026-10-03T05:36:40.304915+00:00",
+  "requests_total": 4954,
+  "requests_blocked": 105,
   "requests_by_status": {
-    "200": 444,
-    "403": 48
+    "200": 4850,
+    "401": 1,
+    "403": 78,
+    "429": 23,
+    "error": 2
   },
   "jobs_by_source": {
-    "linkedin": 1011,
-    "reed": 2600,
-    "indeed": 4485
+    "indeed": 8834,
+    "linkedin": 2360,
+    "reed": 3404
   },
-  "duplicates_linked": 383,
-  "jobs_new": 153,
+  "duplicates_linked": 813,
+  "jobs_new": 6510,
   "jobs_removed": 0,
-  "jobs_changed": 234,
-  "estimated_cost_usd": 0.1805,
-  "proxy_gb": 0.0226,
+  "jobs_changed": 718,
+  "estimated_cost_usd": 2.007,
+  "proxy_gb": 0.2509,
   "proxy_usd_per_gb_assumed": 8.0,
-  "distinct_canonical_jobs": 7713,
+  "distinct_canonical_jobs": 13785,
   "jobs_reappeared": 0,
-  "rows_exported": 8096,
-  "status": "interrupted",
+  "rows_exported": 14598,
+  "status": "stopped: byte budget",
   "sources": {
     "reed": {
-      "list_pages": 20,
-      "cards": 516,
-      "details": 315,
+      "list_pages": 91,
+      "cards": 2363,
+      "details": 2289,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "changed": 403,
-        "seen": 16,
-        "new": 140
+        "changed": 1408,
+        "seen": 1631,
+        "new": 805
       },
-      "stop_reason": "stopped"
+      "stop_reason": "byte budget"
     },
     "linkedin": {
-      "list_pages": 86,
-      "cards": 848,
-      "details": 13,
+      "list_pages": 234,
+      "cards": 2317,
+      "details": 1359,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "seen": 835,
-        "new": 13
+        "seen": 958,
+        "new": 1356
       },
-      "stop_reason": "stopped"
+      "stop_reason": "byte budget"
     },
     "indeed": {
-      "list_pages": 24,
-      "cards": 127,
-      "details": 0,
+      "list_pages": 576,
+      "cards": 7886,
+      "details": 4349,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "seen": 7
+        "seen": 2712,
+        "new": 4349,
+        "changed": 7
       },
-      "stop_reason": "stopped"
+      "stop_reason": "byte budget"
     }
   }
 }
