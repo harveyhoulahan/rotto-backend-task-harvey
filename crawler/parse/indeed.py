@@ -3,15 +3,21 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from collections.abc import Iterator
 
 from bs4 import BeautifulSoup
 
-from .common import (clean_text, epoch_ms_to_dt, html_to_text, normalise_work_type, parse_posted_at,
-                     parse_salary)
+from .common import (
+    clean_text,
+    epoch_ms_to_dt,
+    html_to_text,
+    normalise_work_type,
+    parse_posted_at,
+    parse_salary,
+)
 
 SOURCE = "indeed"
 BASE = "https://uk.indeed.com"

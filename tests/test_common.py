@@ -1,8 +1,13 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from crawler.parse.common import (html_to_text, is_uk_workplace, normalise_work_type, parse_posted_at,
-                                  parse_salary)
+from crawler.parse.common import (
+    html_to_text,
+    is_uk_workplace,
+    normalise_work_type,
+    parse_posted_at,
+    parse_salary,
+)
 
 NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
 

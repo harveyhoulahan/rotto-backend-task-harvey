@@ -251,7 +251,7 @@ def is_uk_workplace(location: str | None, description: str | None = None,
 
 
 def canonical_url(url: str) -> str:
-    from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
     p = urlsplit(url)
     keep = [(k, v) for k, v in parse_qsl(p.query) if k in ("jk",)]
     return urlunsplit((p.scheme or "https", p.netloc, p.path, urlencode(keep), ""))

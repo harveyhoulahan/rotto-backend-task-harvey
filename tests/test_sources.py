@@ -9,7 +9,14 @@ from crawler.config import settings
 from crawler.db import Store
 from crawler.http import Budget, Response
 from crawler.lifecycle import test_dsn as resolve_test_dsn
-from crawler.sources.base import Ctx, fetch_detail, head_check, needs_detail, paginate, recheck_stale
+from crawler.sources.base import (
+    Ctx,
+    fetch_detail,
+    head_check,
+    needs_detail,
+    paginate,
+    recheck_stale,
+)
 
 DSN = resolve_test_dsn(settings().database_url)
 NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)

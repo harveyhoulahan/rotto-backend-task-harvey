@@ -5,7 +5,7 @@ import json
 import os
 from datetime import datetime
 
-from .db import Store, dumps, EXPORT_FIELDS
+from .db import EXPORT_FIELDS, Store, dumps
 
 
 def write_exports(store: Store, out_dir: str, *, run_id: int, started_at: datetime, finished_at: datetime,

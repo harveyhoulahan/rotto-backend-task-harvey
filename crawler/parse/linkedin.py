@@ -6,7 +6,13 @@ from datetime import UTC, datetime
 
 from bs4 import BeautifulSoup
 
-from .common import clean_text, html_to_text, normalise_work_type, parse_posted_at, parse_salary
+from .common import (
+    clean_text,
+    html_to_text,
+    normalise_work_type,
+    parse_posted_at,
+    parse_salary,
+)
 
 SOURCE = "linkedin"
 _URN = re.compile(r"urn:li:jobPosting:(\d+)")

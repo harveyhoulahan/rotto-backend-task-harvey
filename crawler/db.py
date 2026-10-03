@@ -5,9 +5,9 @@ import hashlib
 import json
 import re
 import threading
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from collections.abc import Iterable
 
 import psycopg
 from psycopg.rows import dict_row

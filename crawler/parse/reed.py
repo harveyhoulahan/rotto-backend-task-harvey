@@ -8,7 +8,13 @@ from decimal import Decimal
 
 from bs4 import BeautifulSoup
 
-from .common import clean_text, html_to_text, normalise_work_type, parse_posted_at, parse_salary
+from .common import (
+    clean_text,
+    html_to_text,
+    normalise_work_type,
+    parse_posted_at,
+    parse_salary,
+)
 
 SOURCE = "reed"
 BASE = "https://www.reed.co.uk"
