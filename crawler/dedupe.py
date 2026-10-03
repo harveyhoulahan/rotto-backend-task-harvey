@@ -186,11 +186,16 @@ _ROLE_NOUNS = frozenset("leader officer manager assistant executive director eng
                         "kitchen bar floor waiting housekeeping reception warehouse sales marketing finance hr".split())
 
 
-def title_conflict(ta: str, tb: str) -> bool:
-    """A qualifier or number on one side only (shift, seniority, segment, level), or different role nouns,
-    means a different role, not a reworded copy."""
+_HARD_QUALIFIERS = frozenset("day days night nights evening evenings weekend weekends morning mornings".split())
+
+
+def title_conflict(ta: str, tb: str, strict: bool = True) -> bool:
+    """A qualifier or number on one side only (shift, seniority, segment, level), or different role nouns, means a
+    different role, not a reworded copy. With strict=False only shifts, numbers and role nouns count, for pairs
+    whose descriptions are near-identical."""
     sa, sb = set(ta.split()), set(tb.split())
-    if any(t in _QUALIFIERS or t.isdigit() for t in sa ^ sb):
+    quals = _QUALIFIERS if strict else _HARD_QUALIFIERS
+    if any(t in quals or t.isdigit() for t in sa ^ sb):
         return True
     ra, rb = sa & _ROLE_NOUNS, sb & _ROLE_NOUNS
     return bool(ra and rb and not ra & rb)
@@ -214,12 +219,16 @@ def is_duplicate(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_comp
     ta, tb = norm_title(a.get("title")), norm_title(b.get("title"))
     same_title = bool(ta) and set(ta.split()) == set(tb.split())
     title_sim = title_similarity(ta, tb)
-    titles_ok = same_title or (title_sim >= title_floor and not title_conflict(ta, tb))
-    if not titles_ok or _salary_conflict(a, b) or _same_loc(a, b) is False:
+    if _salary_conflict(a, b) or _same_loc(a, b) is False:
         return False
     if not a.get("description") or not b.get("description"):
         return bool(ca and ca == cb and same_title)
     sim = text_similarity(a, b)
+    near_identical = sim >= 0.95 and bool(ca) and ca == cb
+    titles_ok = same_title or (title_sim >= (0.5 if near_identical else title_floor)
+                               and not title_conflict(ta, tb, strict=not near_identical))
+    if not titles_ok:
+        return False
     if ca and cb and ca == cb:
         return sim >= t_same_company or (sim >= 0.80 and same_title)
     if ca and cb:

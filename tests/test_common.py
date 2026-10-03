@@ -17,6 +17,11 @@ def test_salary_k_shorthand_and_hourly():
     assert parse_salary("£450 - £500 per day") == (Decimal("450"), Decimal("500"), "day")
 
 
+def test_salary_range_without_second_pound_sign():
+    assert parse_salary("£13.50 – 18.50 per hour OTE") == (Decimal("13.50"), Decimal("18.50"), "hour")
+    assert parse_salary("£16.00–£18.00 per hour") == (Decimal("16.00"), Decimal("18.00"), "hour")
+
+
 def test_salary_slash_units():
     assert parse_salary("£9.00/hr - £13.89/hr") == (Decimal("9.00"), Decimal("13.89"), "hour")
     assert parse_salary("£60,000.00/yr - £70,000.00/yr") == (Decimal("60000.00"), Decimal("70000.00"), "year")

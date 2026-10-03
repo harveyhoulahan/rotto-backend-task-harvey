@@ -1,10 +1,11 @@
 """
-Offline dedupe calibration with Jev (TypeSafe System One). Not part of the crawler: no model calls happen
-in `make crawl`. This samples candidate pairs near the decision boundary, asks Jev typed questions, stores
-the labels, and reports precision/recall of the deterministic rule at several thresholds.
+Offline calibration and QA with Jev (TypeSafe System One). Not part of the crawler: `make crawl` makes no model
+calls. This samples candidate pairs near the dedupe decision boundary and asks Jev typed questions, stores the
+labels, reports precision/recall of the deterministic rule, and separately QA-samples stored rows field by field.
 
-    JEV_API_KEY=… DATABASE_URL=… .venv/bin/python tools/jev_eval.py --n 200
-    .venv/bin/python tools/jev_eval.py --report          # re-score stored labels without new calls
+    JEV_API_KEY=… .venv/bin/python tools/jev_eval.py --n 200      # label pairs
+    .venv/bin/python tools/jev_eval.py --report                     # score stored labels, no calls
+    JEV_API_KEY=… .venv/bin/python tools/jev_eval.py --qa --n 50   # field QA
 """
 from __future__ import annotations
 
@@ -21,26 +22,44 @@ from crawler.config import settings  # noqa: E402
 from crawler.db import Store  # noqa: E402
 
 LABELS = os.path.join("analysis", "dedupe_labels.jsonl")
+QA = os.path.join("analysis", "field_qa.jsonl")
+YES_NO = {"yes": "The statement holds.", "no": "The statement does not hold."}
 
 
-def pair_state(a: dict, b: dict) -> str:
-    def fmt(r):
-        return (f"Board: {r['source']}\nTitle: {r['title']}\nCompany: {r.get('company')}\nLocation: {r.get('location')}\n"
-                f"Salary: {r.get('salary_min')}-{r.get('salary_max')} {r.get('salary_period') or ''}\n"
-                f"Description: {(r.get('description') or '')[:2500]}")
-    return "LISTING A\n" + fmt(a) + "\n\nLISTING B\n" + fmt(b)
+def client():
+    from typesafe_sdk import TypeSafeClient
+    key = os.getenv("JEV_API_KEY")
+    if not key:
+        sys.exit("JEV_API_KEY not set")
+    return TypeSafeClient(api_key=key, model=os.getenv("JEV_MODEL", "jev-latest"))
 
 
-def ask_jev(client, state: str) -> dict:
+def ask(cl, state: str, questions: dict[str, str]) -> dict[str, float]:
     from typesafe_sdk import Choice
-    questions = {
-        "same_job": Choice("Are listings A and B advertisements for the same job vacancy (same employer, same role, "
-                           "same workplace), even if worded differently or posted via an agency?", ["yes", "no"]),
-        "same_employer": Choice("Do A and B describe a role at the same end employer?", ["yes", "no"]),
-        "same_location": Choice("Are A and B for the same workplace location?", ["yes", "no"]),
-    }
-    r = client.system_one(state=state, questions=questions)
-    return {k: {c: float(p) for c, p in r.answers[k].probabilities.items()} for k in questions}
+    res = cl.system_one(state=state, questions={k: Choice(instructions=v, criteria=YES_NO) for k, v in questions.items()})
+    return {k: float(res.choices[k].probabilities.get("yes", 0.0)) for k in questions}
+
+
+def fmt(r: dict) -> str:
+    return (f"Board: {r['source']}\nTitle: {r['title']}\nCompany: {r.get('company')}\nLocation: {r.get('location')}\n"
+            f"Work type: {r.get('work_type')}\nSalary: {r.get('salary_min')}-{r.get('salary_max')} {r.get('salary_period') or ''}\n"
+            f"Posted: {r.get('posted_at')}\nDescription:\n{(r.get('description') or '')[:2500]}")
+
+
+PAIR_QUESTIONS = {
+    "same_job": "Listings A and B advertise the same job vacancy: same end employer, same role, same workplace, "
+                "even if worded differently or posted through a recruitment agency.",
+    "same_employer": "Listings A and B are for a role at the same end employer.",
+    "same_location": "Listings A and B are for the same workplace location.",
+}
+FIELD_QUESTIONS = {
+    "uk_workplace": "The job has a UK workplace, or is a remote role explicitly open to UK-based workers.",
+    "work_type_ok": "The stored work type matches the description (full time, part time, contract, temporary) or is "
+                    "correctly empty when the description does not say.",
+    "salary_ok": "The stored salary amounts and period match the description, or are correctly empty when no salary is stated.",
+    "description_clean": "The description contains only the job advert text, with no navigation, cookie or sign-in boilerplate.",
+    "title_company_ok": "The stored title and company agree with the description.",
+}
 
 
 def sample_pairs(store: Store, n: int) -> list[tuple[dict, dict, float]]:
@@ -56,11 +75,7 @@ def sample_pairs(store: Store, n: int) -> list[tuple[dict, dict, float]]:
 
 
 def label(n: int) -> None:
-    from typesafe_sdk import TypeSafeClient
-    key = os.getenv("JEV_API_KEY")
-    if not key:
-        sys.exit("JEV_API_KEY not set")
-    client = TypeSafeClient(api_key=key, model=os.getenv("JEV_MODEL", "jev"))
+    cl = client()
     store = Store(settings().database_url)
     done = set()
     if os.path.exists(LABELS):
@@ -71,73 +86,58 @@ def label(n: int) -> None:
             pid = hashlib.sha1(f"{min(a['id'], b['id'])}|{max(a['id'], b['id'])}".encode()).hexdigest()[:16]
             if pid in done:
                 continue
-            answers = ask_jev(client, pair_state(a, b))
-            rec = {"pair": pid, "a": a["id"], "b": b["id"], "sim": round(sim, 4),
-                   "rule": dedupe.is_duplicate(a, b), "jev": answers}
+            answers = ask(cl, "LISTING A\n" + fmt(a) + "\n\nLISTING B\n" + fmt(b), PAIR_QUESTIONS)
+            rec = {"pair": pid, "a": a["id"], "b": b["id"], "sim": round(sim, 4), "rule": dedupe.is_duplicate(a, b),
+                   "jev": answers}
             fh.write(json.dumps(rec) + "\n")
-            print(f"{a['id']} ~ {b['id']} sim={sim:.3f} rule={rec['rule']} jev_same={answers['same_job']['yes']:.2f}")
-    store.close()
-
-
-def qa(n: int) -> None:
-    """Field QA on a random sample of live rows: Jev judges each extracted field against the description."""
-    from typesafe_sdk import Choice, TypeSafeClient
-    key = os.getenv("JEV_API_KEY")
-    if not key:
-        sys.exit("JEV_API_KEY not set")
-    client = TypeSafeClient(api_key=key, model=os.getenv("JEV_MODEL", "jev"))
-    store = Store(settings().database_url)
-    with store.conn.cursor() as cur:
-        cur.execute("SELECT * FROM jobs WHERE removed_at IS NULL ORDER BY random() LIMIT %s", (n,))
-        rows = cur.fetchall()
-    out = os.path.join("analysis", "field_qa.jsonl")
-    os.makedirs("analysis", exist_ok=True)
-    questions = {
-        "uk_workplace": Choice("Is this a job with a UK workplace, or a remote role explicitly open to UK-based workers?", ["yes", "no"]),
-        "work_type_ok": Choice("Does the stored work_type match what the description says (full time, part time, contract, temporary, or unstated)?", ["yes", "no"]),
-        "salary_ok": Choice("Does the stored salary (amounts and period) match the description, or is it correctly null when none is stated?", ["yes", "no"]),
-        "description_clean": Choice("Is the description only the job advert text, free of navigation, cookie or sign-in boilerplate?", ["yes", "no"]),
-        "title_company_ok": Choice("Do the stored title and company agree with the description?", ["yes", "no"]),
-    }
-    flagged = 0
-    with open(out, "a", encoding="utf-8") as fh:
-        for r in rows:
-            state = (f"source: {r['source']}\ntitle: {r['title']}\ncompany: {r['company']}\nlocation: {r['location']}\n"
-                     f"work_type: {r['work_type']}\nsalary: {r['salary_min']}-{r['salary_max']} {r['salary_period']}\n"
-                     f"posted_at: {r['posted_at']}\n\ndescription:\n{(r['description'] or '')[:4000]}")
-            res = client.system_one(state=state, questions=questions)
-            answers = {k: float(res.answers[k].probabilities["yes"]) for k in questions}
-            bad = [k for k, p in answers.items() if p < 0.5]
-            flagged += bool(bad)
-            fh.write(json.dumps({"id": r["id"], "answers": answers, "flags": bad}) + "\n")
-            if bad:
-                print(f"{r['id']}: {bad}")
-    print(f"{len(rows)} rows checked, {flagged} flagged -> {out}")
+            print(f"{a['id']} ~ {b['id']} sim={sim:.3f} rule={rec['rule']} jev_same={answers['same_job']:.2f}")
     store.close()
 
 
 def report(threshold: float = 0.7) -> None:
     recs = [json.loads(line) for line in open(LABELS, encoding="utf-8")]
-    truth = {r["pair"]: r["jev"]["same_job"]["yes"] >= threshold for r in recs}
-    tp = sum(1 for r in recs if r["rule"] and truth[r["pair"]])
-    fp = sum(1 for r in recs if r["rule"] and not truth[r["pair"]])
-    fn = sum(1 for r in recs if not r["rule"] and truth[r["pair"]])
-    p = tp / (tp + fp) if tp + fp else 0.0
-    rc = tp / (tp + fn) if tp + fn else 0.0
-    print(f"{len(recs)} labelled pairs (Jev P(same) >= {threshold}): precision {p:.3f} recall {rc:.3f} tp={tp} fp={fp} fn={fn}")
-    for lo in (0.80, 0.84, 0.86, 0.88, 0.90, 0.92, 0.94):
-        pred = {r["pair"]: r["sim"] >= lo for r in recs}
+    truth = {r["pair"]: r["jev"]["same_job"] >= threshold for r in recs}
+
+    def prf(pred):
         tp = sum(1 for k in pred if pred[k] and truth[k])
         fp = sum(1 for k in pred if pred[k] and not truth[k])
         fn = sum(1 for k in pred if not pred[k] and truth[k])
-        print(f"  sim >= {lo:.2f}: precision {tp / (tp + fp) if tp + fp else 0:.3f} recall {tp / (tp + fn) if tp + fn else 0:.3f}")
+        return tp / (tp + fp) if tp + fp else 0.0, tp / (tp + fn) if tp + fn else 0.0, tp, fp, fn
+
+    p, rc, tp, fp, fn = prf({r["pair"]: r["rule"] for r in recs})
+    print(f"{len(recs)} labelled pairs, Jev P(same) >= {threshold} as truth ({sum(truth.values())} positives)")
+    print(f"  rule:        precision {p:.3f} recall {rc:.3f} (tp={tp} fp={fp} fn={fn})")
+    for lo in (0.80, 0.84, 0.86, 0.88, 0.90, 0.92, 0.94):
+        p, rc, *_ = prf({r["pair"]: r["sim"] >= lo for r in recs})
+        print(f"  sim >= {lo:.2f}: precision {p:.3f} recall {rc:.3f}")
+
+
+def qa(n: int) -> None:
+    cl = client()
+    store = Store(settings().database_url)
+    with store.conn.cursor() as cur:
+        cur.execute("SELECT * FROM jobs WHERE removed_at IS NULL ORDER BY random() LIMIT %s", (n,))
+        rows = cur.fetchall()
+    os.makedirs("analysis", exist_ok=True)
+    flagged = 0
+    with open(QA, "a", encoding="utf-8") as fh:
+        for r in rows:
+            answers = ask(cl, fmt(r), FIELD_QUESTIONS)
+            bad = [k for k, p in answers.items() if p < 0.5]
+            flagged += bool(bad)
+            fh.write(json.dumps({"id": r["id"], "answers": answers, "flags": bad}) + "\n")
+            if bad:
+                print(f"{r['id']}: {bad} | {r['title'][:50]} @ {r.get('company')} [{r.get('location')}] "
+                      f"wt={r.get('work_type')} sal={r.get('salary_min')}-{r.get('salary_max')} {r.get('salary_period')}")
+    print(f"{len(rows)} rows checked, {flagged} flagged -> {QA}")
+    store.close()
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--report", action="store_true")
-    ap.add_argument("--qa", action="store_true", help="field-level QA sample instead of pair labelling")
+    ap.add_argument("--qa", action="store_true")
     args = ap.parse_args()
     if args.report:
         report()

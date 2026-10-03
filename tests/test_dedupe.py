@@ -84,6 +84,14 @@ def test_incremental_grouping_keeps_existing_canonical():
     assert changes == [("reed:9", "indeed:5")]
 
 
+def test_near_identical_text_tolerates_seniority_wording():
+    a = row("reed:1", "Data Analyst Associate - no experience necessary", "Newto Training", "United Kingdom", D1, 1, embedding=[1.0, 0.0])
+    b = row("reed:2", "Trainee Data Analyst Associate", "Newto Training", "United Kingdom", D1, 2, embedding=[0.99, 0.14])
+    assert dedupe.is_duplicate(a, b)
+    b["title"] = "Trainee Data Analyst Associate - Night Shift"
+    assert not dedupe.is_duplicate(a, b)
+
+
 def test_normalisers():
     assert dedupe.norm_company("Acme Analytics Ltd.") == dedupe.norm_company("ACME Analytics")
     assert dedupe.norm_title("Senior Python Developer (m/f/d)") == dedupe.norm_title("Sr Python Developer")

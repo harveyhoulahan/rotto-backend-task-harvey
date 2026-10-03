@@ -50,7 +50,8 @@ def html_to_text(html: str | None, root_selector: str | None = None) -> str | No
 
 
 _NUM = r"£\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k)?"
-_RANGE = re.compile(_NUM + r"(?:\s*/\s*[a-z]+)?\s*(?:-|–|—|to)\s*" + _NUM, re.I)
+_NUM2 = r"(?:£\s?)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k)?"
+_RANGE = re.compile(_NUM + r"(?:\s*/\s*[a-z]+)?\s*(?:-|–|—|to)\s*" + _NUM2, re.I)
 _SINGLE = re.compile(_NUM, re.I)
 _PERIOD = re.compile(
     r"(per\s+annum|p\.?a\.?\b|per\s+year|a\s+year|/\s*(?:year|yr)\b|annual(?:ly)?|yearly|"
