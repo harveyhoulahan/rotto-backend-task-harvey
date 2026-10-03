@@ -23,13 +23,19 @@ UK_HEADERS = {
     "Upgrade-Insecure-Requests": "1",
 }
 
-BLOCK_MARKERS = [
-    ("cf_challenge", re.compile(r"Just a moment|cf-chl|challenge-platform|_cf_chl_opt|cf_chl_", re.I)),
-    ("captcha", re.compile(r"hcaptcha|recaptcha|g-recaptcha|captcha-delivery", re.I)),
-    ("access_denied", re.compile(r"<title>\s*Access Denied|Request unsuccessful|Pardon Our Interruption", re.I)),
-    ("indeed_verification", re.compile(r"Additional Verification Required|verify you are human|Security Check - Indeed", re.I)),
-    ("login_wall", re.compile(r"<title>\s*(?:Sign (?:In|Up)[^<]*|Authenticating\.\.\.|LinkedIn Login)", re.I)),
+CF_CHALLENGE = re.compile(r"cf-chl|_cf_chl_opt|cf_chl_|/cdn-cgi/challenge-platform/h/", re.I)
+TITLE_MARKERS = [
+    ("cf_challenge", re.compile(r"Just a moment|Attention Required", re.I)),
+    ("access_denied", re.compile(r"Access Denied|Request unsuccessful|Pardon Our Interruption", re.I)),
+    ("indeed_verification", re.compile(r"Additional Verification Required|Security Check", re.I)),
+    ("login_wall", re.compile(r"^\s*(?:Sign (?:In|Up)\b|Authenticating\.\.\.|LinkedIn Login)", re.I)),
 ]
+WIDGET_MARKERS = [
+    ("cf_challenge", CF_CHALLENGE),
+    ("captcha", re.compile(r"class=[\"'][^\"']*\b(?:g-recaptcha|h-captcha)\b|captcha-delivery\.com|hcaptcha\.com/1/api", re.I)),
+]
+INTERSTITIAL_MAX = 60_000
+_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 
 
 @dataclass
@@ -156,7 +162,8 @@ class Fetcher:
         if status in (404, 410):
             return "not_found", None
         if status in (401, 403, 429, 503, 999):
-            if headers.get("cf-mitigated") == "challenge" or BLOCK_MARKERS[0][1].search(text or ""):
+            if headers.get("cf-mitigated") == "challenge" or CF_CHALLENGE.search(text or "") \
+                    or re.search(r"<title>\s*Just a moment", text or "", re.I):
                 return "blocked", f"http_{status}_cf_challenge"
             if status == 401 or re.search(r"Authenticating\.\.\.|Sign In \| Indeed", text or ""):
                 return "blocked", f"http_{status}_login_wall"
@@ -165,10 +172,15 @@ class Fetcher:
             return "error", f"http_{status}"
         if status >= 400:
             return "error", f"http_{status}"
-        head = (text or "")[:200_000]
-        for name, rx in BLOCK_MARKERS:
-            if rx.search(head):
+        m = _TITLE.search((text or "")[:20_000])
+        title = m.group(1) if m else ""
+        for name, rx in TITLE_MARKERS:
+            if rx.search(title):
                 return "blocked", name
+        if text and len(text) < INTERSTITIAL_MAX:
+            for name, rx in WIDGET_MARKERS:
+                if rx.search(text):
+                    return "blocked", name
         if final_url and re.search(r"linkedin\.com/(authwall|login|checkpoint)|indeed\.com/auth|secure\.indeed\.com", final_url):
             return "blocked", "login_wall_redirect"
         if not text or len(text) < 200:

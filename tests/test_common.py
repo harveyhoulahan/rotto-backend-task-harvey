@@ -103,3 +103,21 @@ def test_proxy_url_carries_session_and_lifetime(monkeypatch):
     monkeypatch.setenv("PROXY_SESSION_MINUTES", "30")
     assert "user-cc-GB-sessid-abc-sesstime-30" in p.url("abc")
     assert p.redact("user-cc-GB:p@ss failed") == "***:*** failed"
+
+
+def test_block_classifier_ignores_marker_words_inside_job_text():
+    from crawler.http import Fetcher
+    advert = ("<html><head><title>Team Leader - Southfields Care Home</title></head><body>"
+              + "<p>Refer a friend. This form is protected by Google reCAPTCHA. Please verify you are human.</p>" * 50
+              + "<p>Just a moment of your time.</p>" + "x" * 40_000 + "</body></html>")
+    assert Fetcher.classify(200, advert, {}, None) == ("ok", None)
+    challenge = "<html><head><title>Just a moment...</title></head><body><div id='cf-chl-widget'></div></body></html>" + "y" * 300
+    assert Fetcher.classify(200, challenge, {}, None) == ("blocked", "cf_challenge")
+    widget = "<html><head><title>Verify</title></head><body><div class=\"g-recaptcha\" data-sitekey=\"k\"></div></body></html>" + "z" * 300
+    assert Fetcher.classify(200, widget, {}, None) == ("blocked", "captcha")
+    assert Fetcher.classify(200, widget + "z" * 70_000, {}, None) == ("ok", None)
+    assert Fetcher.classify(403, challenge, {}, None) == ("blocked", "http_403_cf_challenge")
+    assert Fetcher.classify(403, "nope" * 100, {"cf-mitigated": "challenge"}, None) == ("blocked", "http_403_cf_challenge")
+    signin = "<html><head><title>Sign In | Indeed Accounts</title></head><body>" + "a" * 300 + "</body></html>"
+    assert Fetcher.classify(200, signin, {}, None) == ("blocked", "login_wall")
+    assert Fetcher.classify(200, "<title>Sign Language Interpreter jobs</title>" + "b" * 300, {}, None) == ("ok", None)
