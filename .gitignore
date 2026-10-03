@@ -1,12 +1,12 @@
-probe/bodies/
-probe/requests.jsonl
-probe/summary.json
 .env
 .env.*
+!.env.example
 __pycache__/
 *.pyc
 .venv/
 .pgdata/
+.pytest_cache/
+.ruff_cache/
 output/*.tmp
 logs/
 analysis/

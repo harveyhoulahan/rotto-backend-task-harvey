@@ -213,7 +213,6 @@ def run_details(ctx: Ctx, due: list[tuple[dict, str]], url_for: Callable[[dict],
             blocks = blocks + 1 if res == "blocked" else 0
             if blocks >= 8:
                 ctx.log("8 consecutive blocks on detail pages; pausing 60s")
-                ctx.fetcher.rotate()
                 time.sleep(60)
                 blocks = 0
     ctx.log(f"details: {outcomes} in {time.monotonic() - t0:.0f}s")

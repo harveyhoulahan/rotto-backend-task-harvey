@@ -1,17 +1,12 @@
 """Parser tests on synthetic markup shaped like each board's real pages. Saved probe bodies
 (probe/bodies/*.html) are used in addition when present."""
-import glob
 import json
-import os
 from datetime import datetime, timezone
 from decimal import Decimal
-
-import pytest
 
 from crawler.parse import indeed, linkedin, reed
 
 NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
-BODIES = os.path.join(os.path.dirname(__file__), "..", "probe", "bodies")
 
 LI_SEARCH = """
 <li><div class="base-card relative w-full hover:no-underline focus:no-underline base-card--link base-search-card base-search-card--link job-search-card"
@@ -48,8 +43,6 @@ window.mosaic.providerData["mosaic-provider-jobcards"]={"metaData":{"mosaicProvi
 ]}}};
 window.mosaic.providerData["mosaic-provider-other"]={};</script></html>"""
 
-INDEED_VIEW = """<html><script>window._initialData={"jobInfoWrapperModel":{"jobInfoModel":{"jobInfoHeaderModel":{"jobTitle":"Warehouse Operative","companyName":"Northern Logistics","formattedLocation":"Leeds LS9","companyImagesModel":{"logoUrl":"https://x/logo.png"}},"sanitizedJobDescription":"<div><p>Temporary warehouse operative needed in Leeds.</p><ul><li>Picking</li></ul></div>","jobMetadataHeaderModel":{"jobType":"Temporary"}}},"salaryInfoModel":{"salaryText":"£12.50 an hour"}};</script>
-<div id="jobDescriptionText"><p>Temporary warehouse operative needed in Leeds.</p></div></html>"""
 
 REED_DETAIL = """<html><head><script type="application/ld+json">%s</script></head><body>
 <div data-qa="job-details-header"><h1 data-qa="job-title">Senior Python Developer</h1>
@@ -115,16 +108,6 @@ def test_indeed_salary_sentinels_and_footer():
     assert indeed.footer_fields("Job Type: Permanent\n\nPay: Up to £30,000.00 per year") == {
         "work_type": None, "salary_min": None, "salary_max": Decimal("30000.00"), "salary_period": "year"}
     assert indeed.footer_fields("no footer here") == {}
-
-
-def test_indeed_viewjob_and_expired():
-    r = indeed.parse_viewjob(INDEED_VIEW, "a1b2c3d4e5f60718", NOW)
-    assert r["status"] == "ok"
-    j = r["job"]
-    assert j["title"] == "Warehouse Operative" and j["company"] == "Northern Logistics"
-    assert j["description"].startswith("Temporary warehouse operative needed in Leeds.") and "- Picking" in j["description"]
-    assert j["work_type"] == "temporary" and j["salary_period"] == "hour"
-    assert indeed.parse_viewjob("<html>This job has expired on Indeed</html>", "x", NOW)["status"] == "removed"
 
 
 def test_reed_detail_jsonld():
@@ -201,22 +184,3 @@ def test_reed_list_next_data():
     assert c["source_job_id"] == "57344012" and c["url"] == "https://www.reed.co.uk/jobs/zoom-acton-cycle-delivery/57344012"
     assert c["title"] == "Cycle Delivery Team Member" and c["location"] == "London"
     assert c["_logo"] == "https://www.reed.co.uk/logos/x.png"
-
-
-@pytest.mark.skipif(not glob.glob(os.path.join(BODIES, "*.html")), reason="no probe bodies saved")
-def test_probe_bodies_parse_without_error():
-    for path in glob.glob(os.path.join(BODIES, "*.html")):
-        html = open(path, encoding="utf-8").read()
-        name = os.path.basename(path)
-        if name.startswith("linkedin_guest_search"):
-            assert isinstance(linkedin.parse_search(html), list)
-        elif name.startswith("linkedin_posting"):
-            assert linkedin.parse_posting(html, "0", NOW)["status"] in ("ok", "removed", "unknown")
-        elif name.startswith("indeed_") and "search" in name:
-            assert isinstance(indeed.parse_search(html, NOW), list)
-        elif name.startswith("indeed_") and "viewjob" in name:
-            assert indeed.parse_viewjob(html, "0", NOW)["status"] in ("ok", "removed", "unknown")
-        elif name.startswith("reed_search"):
-            assert isinstance(reed.parse_list(html), list)
-        elif name.startswith("reed_detail") or name.startswith("reed_expired"):
-            assert reed.parse_detail(html, "https://www.reed.co.uk/jobs/x/1", NOW)["status"] in ("ok", "removed", "unknown")

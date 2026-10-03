@@ -45,9 +45,6 @@ class FakeFetcher:
         self.calls.append(f"{method} {url}" if method != "GET" else url)
         return self.responses.get(url, Response(url, 404, "", 0, 1, "not_found"))
 
-    def rotate(self):
-        pass
-
 
 def ok(url, text):
     return Response(url, 200, text, len(text), 10, "ok")

@@ -100,13 +100,10 @@ class Budget:
 
 class Fetcher:
     def __init__(self, *, source: str, proxy: Proxy | None, settings: Settings, store, run_id: int,
-                 budget: Budget, sticky: bool = False, impersonate: str = "chrome", log_path: str | None = None):
+                 budget: Budget, log_path: str | None = None):
         self.source, self.proxy, self.s, self.store, self.run_id = source, proxy, settings, store, run_id
-        self.budget, self.sticky, self.impersonate = budget, sticky, impersonate
-        self._lock = threading.Lock()
+        self.budget = budget
         self._tl = threading.local()
-        self._session_tag = self._new_tag() if sticky else None
-        self._session = new_session(impersonate) if sticky else None
         self._log_path = log_path
         self.stop = threading.Event()
         per_source = os.getenv(f"IMPERSONATE_PROFILES_{source.upper()}", "")
@@ -135,17 +132,6 @@ class Fetcher:
     @staticmethod
     def _new_tag() -> str:
         return "".join(random.choices(string.ascii_lowercase + string.digits, k=10))
-
-    def rotate(self) -> None:
-        with self._lock:
-            if self.sticky:
-                self._session_tag = self._new_tag()
-                try:
-                    if self._session:
-                        self._session.close()
-                except Exception:
-                    pass
-                self._session = new_session(self.impersonate)
 
 
     def _pace(self) -> None:
@@ -200,14 +186,11 @@ class Fetcher:
             t0 = time.perf_counter()
             status = None
             text, nbytes, hdr, final_url, err = "", 0, {}, None, None
-            tag = self._session_tag
-            if self._session is not None:
-                client, profile, ephemeral = self._session, self.impersonate, False
-            elif self.sticky_n > 0:
+            if self.sticky_n > 0:
                 client, tag, profile = self._thread_session()
                 ephemeral = False
             else:
-                profile = random.choice(self.profiles)
+                tag, profile = None, random.choice(self.profiles)
                 client, ephemeral = new_session(profile), True
             wire = _wire(client)
             if wire:
@@ -246,11 +229,9 @@ class Fetcher:
             if attempt == self.s.max_attempts:
                 return last
             rate_signal = outcome == "blocked" or (err and re.search(r"ssl|eof|reset|timeout|timed out", err, re.I))
-            if outcome == "blocked" or rate_signal:
-                self.rotate()
-                if self.sticky_n > 0:
-                    self._drop_thread_session()
-            fresh_ip = self.proxy is not None and not self.sticky and (self.sticky_n == 0 or getattr(self._tl, "count", 0) <= 1)
+            if (outcome == "blocked" or rate_signal) and self.sticky_n > 0:
+                self._drop_thread_session()
+            fresh_ip = self.proxy is not None and (self.sticky_n == 0 or getattr(self._tl, "count", 0) <= 1)
             base = (3.0 if fresh_ip else 20.0) if rate_signal else 5.0
             time.sleep(base * (2 ** (attempt - 1)) * random.uniform(0.8, 1.2))
         return last  # type: ignore[return-value]

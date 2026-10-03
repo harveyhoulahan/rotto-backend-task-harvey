@@ -76,7 +76,6 @@ class Settings:
     stale_recheck_days: float = field(default_factory=lambda: _env_float("STALE_RECHECK_DAYS", 2.0))
     stale_recheck_per_source: int = field(default_factory=lambda: _env_int("STALE_RECHECK_PER_SOURCE", 300))
 
-    max_list_pages_per_query: int = field(default_factory=lambda: _env_int("MAX_LIST_PAGES_PER_QUERY", 40))
     max_details_per_source: int = field(default_factory=lambda: _env_int("MAX_DETAILS_PER_SOURCE", 2000))
     max_run_mb: float = field(default_factory=lambda: _env_float("MAX_RUN_MB", 1500.0))
     max_run_minutes: float = field(default_factory=lambda: _env_float("MAX_RUN_MINUTES", 180.0))

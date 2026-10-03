@@ -254,13 +254,6 @@ def is_uk_workplace(location: str | None, description: str | None = None,
     return False
 
 
-def canonical_url(url: str) -> str:
-    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-    p = urlsplit(url)
-    keep = [(k, v) for k, v in parse_qsl(p.query) if k in ("jk",)]
-    return urlunsplit((p.scheme or "https", p.netloc, p.path, urlencode(keep), ""))
-
-
 def clean_text(s: str | None) -> str | None:
     if s is None:
         return None

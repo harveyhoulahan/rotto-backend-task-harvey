@@ -19,7 +19,7 @@ from .report import write_exports
 from .sources import indeed, linkedin, reed
 from .sources.base import Ctx
 
-SOURCES = {"reed": (reed, False), "linkedin": (linkedin, False), "indeed": (indeed, False)}
+SOURCES = {"reed": reed, "linkedin": linkedin, "indeed": indeed}
 
 
 def auto_shares(yields: dict[str, tuple[int, int]], names: list[str], floor: float) -> dict[str, float]:
@@ -45,9 +45,9 @@ def run_budget_mb(max_mb: float, yields: dict[str, tuple[int, int]], reference_p
 
 def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budget: Budget, stop: threading.Event,
                  log_dir: str, share: float) -> dict:
-    module, sticky = SOURCES[name]
+    module = SOURCES[name]
     store = LockedStore(Store(dsn))
-    fetcher = Fetcher(source=name, proxy=proxy, settings=s, store=store, run_id=run_id, budget=budget, sticky=sticky,
+    fetcher = Fetcher(source=name, proxy=proxy, settings=s, store=store, run_id=run_id, budget=budget,
                       log_path=os.path.join(log_dir, f"requests-{run_id}.jsonl"))
     fetcher.budget = Budget(int(budget.max_bytes * share), budget.max_seconds)
     fetcher.stop = stop
