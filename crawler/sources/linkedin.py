@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from ..parse import linkedin as P
 from .base import Ctx, paginate, recheck_stale, run_details
-from .queries import KEYWORDS, UK_TOWNS
+from .queries import CITIES, KEYWORDS, UK_TOWNS
 
 SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 POSTING = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{}"
@@ -26,7 +26,8 @@ def detail_url(card: dict) -> str:
 
 def queries() -> list[str]:
     out = ["United Kingdom|"] + [f"{t}, United Kingdom|" for t in UK_TOWNS]
-    return out + [f"United Kingdom|{kw}" for kw in KEYWORDS if kw]
+    out += [f"United Kingdom|{kw}" for kw in KEYWORDS if kw]
+    return out + [f"{c}, United Kingdom|{kw}" for kw in KEYWORDS if kw for c in CITIES[:25]]
 
 
 def crawl(ctx: Ctx) -> None:
