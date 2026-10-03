@@ -1,13 +1,15 @@
 """Indeed UK: logged-out users get page 1 only (15 cards), so coverage comes from many location x keyword
-queries; descriptions come batched from rpc/jobdescs. The homepage and viewjob are gated, search is not."""
+queries, fetched in parallel; descriptions come batched from rpc/jobdescs. Search is not login-gated,
+viewjob and the homepage are, and only document-style headers pass Cloudflare."""
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
 from ..parse import indeed as P
 from .base import Ctx, reconcile_cards, store_full
-from .queries import KEYWORDS, UK_TOWNS
+from .queries import CITIES, KEYWORDS, UK_TOWNS
 
 BATCH = int(os.getenv("INDEED_DESC_BATCH", "15"))
 FROMAGE = os.getenv("INDEED_FROMAGE", "1")
@@ -22,38 +24,48 @@ def descs_url(jks: list[str]) -> str:
 
 
 def queries() -> list[str]:
-    return [f"{loc}|{kw}" for kw in KEYWORDS for loc in UK_TOWNS]
+    towns = [f"{t}|" for t in UK_TOWNS]
+    big = [f"{c}|{kw}" for kw in KEYWORDS if kw for c in CITIES[:40]]
+    rest = [f"{t}|{kw}" for kw in KEYWORDS if kw for t in UK_TOWNS if t not in CITIES[:40]]
+    return towns + big + rest
 
 
 def crawl(ctx: Ctx) -> None:
+    ordered = ctx.store.order_queries("indeed", queries())
     due: dict[str, dict] = {}
     expired: list[str] = []
     done = 0
-    for q in ctx.store.order_queries("indeed", queries()):
+
+    def search(q: str):
         if not ctx.budget_left():
-            break
+            return q, None
         loc, kw = q.split("|", 1)
-        r = ctx.fetcher.get(search_url(loc, kw), kind="list")
-        ctx.stats["list_pages"] += 1
-        if r.outcome != "ok":
-            ctx.log(f"{loc} / '{kw}': {r.outcome} {r.block_reason or r.error or ''}")
-            if r.outcome == "blocked":
-                ctx.fetcher.rotate()
-            continue
-        cards = P.parse_search(r.text, ctx.now)
-        live = [c for c in cards if not c["_expired"]]
-        expired.extend(c["source_job_id"] for c in cards if c["_expired"])
-        new = 0
-        for card, reason in reconcile_cards(ctx, live):
-            due.setdefault(card["source_job_id"], card)
-            new += reason == "new"
-        ctx.store.mark_query("indeed", q, ctx.now, new)
-        done += 1
-        if len(due) >= BATCH * 4:
-            _fetch_descriptions(ctx, due)
-        if done % 25 == 0:
-            ctx.log(f"{done} searches, {ctx.stats['cards']} cards, {ctx.stats['details']} descriptions stored")
-    _fetch_descriptions(ctx, due)
+        return q, ctx.fetcher.get(search_url(loc, kw), kind="list")
+
+    with ThreadPoolExecutor(max_workers=ctx.s.workers) as pool:
+        for start in range(0, len(ordered), ctx.s.workers * 4):
+            if not ctx.budget_left():
+                break
+            for q, r in pool.map(search, ordered[start:start + ctx.s.workers * 4]):
+                if r is None:
+                    continue
+                ctx.stats["list_pages"] += 1
+                if r.outcome != "ok":
+                    ctx.log(f"{q}: {r.outcome} {r.block_reason or r.error or ''}")
+                    continue
+                cards = P.parse_search(r.text, ctx.now)
+                expired.extend(c["source_job_id"] for c in cards if c["_expired"])
+                new = 0
+                for card, reason in reconcile_cards(ctx, [c for c in cards if not c["_expired"]]):
+                    due.setdefault(card["source_job_id"], card)
+                    new += reason == "new"
+                ctx.store.mark_query("indeed", q, ctx.now, new)
+                done += 1
+            if len(due) >= BATCH * ctx.s.workers:
+                _fetch_descriptions(ctx, due, pool)
+            if done and done % 50 < ctx.s.workers * 4:
+                ctx.log(f"{done} searches, {ctx.stats['cards']} cards, {ctx.stats['details']} descriptions stored")
+        _fetch_descriptions(ctx, due, pool)
     for jk in expired:
         jid = f"indeed:{jk}"
         if ctx.store.get(jid) is not None and ctx.store.mark_removed(ctx.run_id, jid, ctx.now, "indeed search card: expired flag"):
@@ -62,24 +74,26 @@ def crawl(ctx: Ctx) -> None:
             f"{ctx.stats['removed']} removed, events {ctx.stats['events']}")
 
 
-def _fetch_descriptions(ctx: Ctx, due: dict[str, dict]) -> None:
+def _fetch_descriptions(ctx: Ctx, due: dict[str, dict], pool: ThreadPoolExecutor) -> None:
     jks = list(due)
-    for i in range(0, len(jks), BATCH):
+    chunks = [jks[i:i + BATCH] for i in range(0, len(jks), BATCH)]
+
+    def fetch(chunk):
         if not ctx.budget_left():
-            return
-        chunk = jks[i:i + BATCH]
-        r = ctx.fetcher.get(descs_url(chunk), kind="detail")
+            return chunk, None
+        return chunk, ctx.fetcher.get(descs_url(chunk), kind="detail")
+
+    for chunk, r in pool.map(fetch, chunks):
+        if r is None:
+            continue
         ctx.details_fetched += 1
         if r.outcome != "ok" and not (r.status == 200 and r.text.startswith("{")):
             ctx.log(f"jobdescs batch {r.outcome} {r.block_reason or r.error or ''}")
-            if r.outcome == "blocked":
-                ctx.fetcher.rotate()
             continue
         descs = P.parse_jobdescs(r.text)
         for jk in chunk:
-            card = due.pop(jk)
+            card = due.pop(jk, None)
             desc = descs.get(jk)
-            if not desc:
-                continue
-            ctx.stats["details"] += 1
-            store_full(ctx, {**card, "description": desc})
+            if card and desc:
+                ctx.stats["details"] += 1
+                store_full(ctx, {**card, "description": desc})

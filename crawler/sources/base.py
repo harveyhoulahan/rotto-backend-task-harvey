@@ -1,7 +1,9 @@
 """Shared crawl loop: list pages -> reconcile -> due details -> reconcile or removal evidence -> stale re-check."""
 from __future__ import annotations
 
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Callable
@@ -22,6 +24,7 @@ class Ctx:
     now: datetime
     s: Settings
     details_fetched: int = 0
+    lock: threading.Lock = field(default_factory=threading.Lock)
     stats: dict = field(default_factory=lambda: {
         "list_pages": 0, "cards": 0, "details": 0, "removed": 0, "skipped_non_uk": 0,
         "events": {}, "stop_reason": None})
@@ -42,7 +45,8 @@ class Ctx:
         return True
 
     def count(self, event: str) -> None:
-        self.stats["events"][event] = self.stats["events"].get(event, 0) + 1
+        with self.lock:
+            self.stats["events"][event] = self.stats["events"].get(event, 0) + 1
 
 
 def needs_detail(state: dict | None, card: dict, now: datetime, refresh_days: float) -> str | None:
@@ -166,23 +170,25 @@ def paginate(ctx: Ctx, pages: Callable[[int], str], parse_list: Callable[[str], 
 
 def run_details(ctx: Ctx, due: list[tuple[dict, str]], url_for: Callable[[dict], str],
                 parse_for: Callable[[dict], Callable[[str], dict]]) -> None:
+    cards = list({card["source_job_id"]: card for card, _ in due}.values())
+    if not cards:
+        return
     outcomes: dict[str, int] = {}
-    seen: set[str] = set()
-    consecutive_blocks = 0
     t0 = time.monotonic()
-    for card, reason in due:
-        if card["source_job_id"] in seen:
-            continue
-        seen.add(card["source_job_id"])
+    blocks = 0
+
+    def one(card):
         if not ctx.budget_left():
-            outcomes["budget"] = outcomes.get("budget", 0) + 1
-            break
-        res = fetch_detail(ctx, card, url_for(card), parse_for(card))
-        outcomes[res] = outcomes.get(res, 0) + 1
-        consecutive_blocks = consecutive_blocks + 1 if res == "blocked" else 0
-        if consecutive_blocks >= 5:
-            ctx.log("5 consecutive blocks on detail pages; pausing 120s and rotating")
-            ctx.fetcher.rotate()
-            time.sleep(120)
-            consecutive_blocks = 0
+            return "budget"
+        return fetch_detail(ctx, card, url_for(card), parse_for(card))
+
+    with ThreadPoolExecutor(max_workers=ctx.s.workers) as pool:
+        for res in pool.map(one, cards):
+            outcomes[res] = outcomes.get(res, 0) + 1
+            blocks = blocks + 1 if res == "blocked" else 0
+            if blocks >= 8:
+                ctx.log("8 consecutive blocks on detail pages; pausing 60s")
+                ctx.fetcher.rotate()
+                time.sleep(60)
+                blocks = 0
     ctx.log(f"details: {outcomes} in {time.monotonic() - t0:.0f}s")

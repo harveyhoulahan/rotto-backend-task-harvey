@@ -75,8 +75,9 @@ class Settings:
     max_run_mb: float = field(default_factory=lambda: _env_float("MAX_RUN_MB", 1500.0))
     max_run_minutes: float = field(default_factory=lambda: _env_float("MAX_RUN_MINUTES", 180.0))
 
-    min_interval_s: float = field(default_factory=lambda: _env_float("MIN_INTERVAL_S", 1.5))
-    jitter_s: float = field(default_factory=lambda: _env_float("JITTER_S", 1.5))
+    workers: int = field(default_factory=lambda: _env_int("WORKERS", 4))
+    min_interval_s: float = field(default_factory=lambda: _env_float("MIN_INTERVAL_S", 0.6))
+    jitter_s: float = field(default_factory=lambda: _env_float("JITTER_S", 0.8))
     max_attempts: int = field(default_factory=lambda: _env_int("MAX_ATTEMPTS", 3))
     request_timeout_s: float = field(default_factory=lambda: _env_float("REQUEST_TIMEOUT_S", 30.0))
     proxy_usd_per_gb: float = field(default_factory=lambda: _env_float("PROXY_USD_PER_GB", 8.0))

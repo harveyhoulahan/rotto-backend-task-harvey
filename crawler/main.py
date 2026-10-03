@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from . import dedupe
 from .config import load_proxy, settings
-from .db import Store
+from .db import LockedStore, Store
 from .embed import Embedder
 from .http import Budget, Fetcher
 from .report import write_exports
@@ -25,7 +25,7 @@ SOURCES = {"reed": (reed, False), "linkedin": (linkedin, False), "indeed": (inde
 def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budget: Budget, stop: threading.Event,
                  log_dir: str) -> dict:
     module, sticky = SOURCES[name]
-    store = Store(dsn)
+    store = LockedStore(Store(dsn))
     fetcher = Fetcher(source=name, proxy=proxy, settings=s, store=store, run_id=run_id, budget=budget, sticky=sticky,
                       log_path=os.path.join(log_dir, f"requests-{run_id}.jsonl"))
     fetcher.stop = stop

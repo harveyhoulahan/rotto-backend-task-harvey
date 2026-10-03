@@ -74,7 +74,7 @@ class Fetcher:
         self.source, self.proxy, self.s, self.store, self.run_id = source, proxy, settings, store, run_id
         self.budget, self.sticky, self.impersonate = budget, sticky, impersonate
         self._lock = threading.Lock()
-        self._last_request = 0.0
+        self._tl = threading.local()
         self._session_tag = self._new_tag() if sticky else None
         self._session = cffi_requests.Session(impersonate=impersonate, use_thread_local_curl=False) if sticky else None
         self._log_path = log_path
@@ -102,11 +102,11 @@ class Fetcher:
         return {"http": u, "https": u}
 
     def _pace(self) -> None:
-        with self._lock:
-            wait = self._last_request + self.s.min_interval_s + random.uniform(0, self.s.jitter_s) - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            self._last_request = time.monotonic()
+        last = getattr(self._tl, "last", 0.0)
+        wait = last + self.s.min_interval_s + random.uniform(0, self.s.jitter_s) - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self._tl.last = time.monotonic()
 
     @staticmethod
     def classify(status: int | None, text: str, headers: dict, final_url: str | None) -> tuple[str, str | None]:

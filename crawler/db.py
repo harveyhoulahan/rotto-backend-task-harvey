@@ -4,7 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+import threading
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
 import psycopg
@@ -76,8 +77,10 @@ CREATE TABLE IF NOT EXISTS query_state (
     last_run_at timestamptz,
     last_new    int,
     runs        int NOT NULL DEFAULT 0,
+    zero_streak int NOT NULL DEFAULT 0,
     PRIMARY KEY (source, query)
 );
+ALTER TABLE query_state ADD COLUMN IF NOT EXISTS zero_streak int NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS job_events (
     id      bigserial PRIMARY KEY,
@@ -218,18 +221,29 @@ class Store:
         self.conn.commit()
 
     def order_queries(self, source: str, queries: list[str]) -> list[str]:
-        """Least recently crawled first; never-crawled queries lead. Ties keep the given order."""
+        """Never-crawled first, then by due time: last run plus a backoff growing with consecutive runs that
+        found nothing new (6h per run, capped at 3 days). Ties keep the given order."""
         with self.conn.cursor() as cur:
-            cur.execute("SELECT query, last_run_at FROM query_state WHERE source=%s", (source,))
-            seen = {r["query"]: r["last_run_at"] for r in cur.fetchall()}
+            cur.execute("SELECT query, last_run_at, zero_streak FROM query_state WHERE source=%s", (source,))
+            seen = {r["query"]: r for r in cur.fetchall()}
         epoch = datetime.min.replace(tzinfo=timezone.utc)
-        return sorted(queries, key=lambda q: (seen.get(q) or epoch, queries.index(q)))
+        pos = {q: i for i, q in enumerate(queries)}
+
+        def due(q):
+            r = seen.get(q)
+            if not r or not r["last_run_at"]:
+                return epoch, pos[q]
+            return r["last_run_at"] + timedelta(hours=min(6 * r["zero_streak"], 72)), pos[q]
+        return sorted(queries, key=due)
 
     def mark_query(self, source: str, query: str, now: datetime, new: int) -> None:
         with self.conn.cursor() as cur:
-            cur.execute("""INSERT INTO query_state (source, query, last_run_at, last_new, runs) VALUES (%s,%s,%s,%s,1)
+            cur.execute("""INSERT INTO query_state (source, query, last_run_at, last_new, runs, zero_streak)
+                           VALUES (%s,%s,%s,%s,1,%s)
                            ON CONFLICT (source, query) DO UPDATE SET last_run_at=EXCLUDED.last_run_at,
-                               last_new=EXCLUDED.last_new, runs=query_state.runs+1""", (source, query, now, new))
+                               last_new=EXCLUDED.last_new, runs=query_state.runs+1,
+                               zero_streak=CASE WHEN EXCLUDED.last_new > 0 THEN 0 ELSE query_state.zero_streak+1 END""",
+                        (source, query, now, new, 0 if new > 0 else 1))
         self.conn.commit()
 
     def touched_ids(self, run_id: int) -> set[str]:
@@ -359,6 +373,24 @@ class Store:
 
     def close(self) -> None:
         self.conn.close()
+
+
+class LockedStore:
+    """Serialises access to one Store from several worker threads."""
+
+    def __init__(self, store: Store):
+        self._store = store
+        self._lock = threading.RLock()
+
+    def __getattr__(self, name):
+        attr = getattr(self._store, name)
+        if not callable(attr):
+            return attr
+
+        def call(*args, **kwargs):
+            with self._lock:
+                return attr(*args, **kwargs)
+        return call
 
 
 def dumps(obj: Any) -> str:
