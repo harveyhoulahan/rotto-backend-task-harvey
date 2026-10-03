@@ -128,6 +128,36 @@ def test_reed_detail_jsonld():
     assert j["_remote"] is False
 
 
+def test_reed_detail_from_page_data():
+    jd = {"id": 57341124, "title": "Goods In Operator - Days", "isLive": True, "isSuspended": False,
+          "description": "<p><strong>Contract Type:</strong> Permanent</p><ul><li>Shift work</li></ul>",
+          "displayDate": "2026-09-14T09:34:48.217", "createdDate": "2026-09-14T09:34:48.247",
+          "jobSalary": {"displaySalary": "£ 13.63 per hour", "from": 13.63, "to": 13.63, "type": {"id": 1, "name": "per hour"}},
+          "jobLocation": {"locationName": "East London", "isRemoteJob": False, "countryCode": "GB"},
+          "jobContractType": {"id": 1, "name": "Permanent"}, "jobEmploymentHours": {"isFullTime": True, "isPartTime": False},
+          "jobOwner": {"profileName": "Greencore"}}
+    nd = {"props": {"pageProps": {"consolidatedJobDetails": {"jobDetails": jd}}}}
+    html = (f'<html><body><div data-qa="job-posted-by">14 September by Greencore</div>'
+            f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(nd)}</script></body></html>')
+    r = reed.parse_detail(html, "https://www.reed.co.uk/jobs/goods-in-operator-days/57341124", NOW)
+    assert r["status"] == "ok"
+    j = r["job"]
+    assert j["source_job_id"] == "57341124" and j["company"] == "Greencore" and j["location"] == "East London"
+    assert (j["salary_min"], j["salary_max"], j["salary_period"]) == (Decimal("13.63"), Decimal("13.63"), "hour")
+    assert j["work_type"] == "full time" and j["_country"] == "GB"
+    assert j["posted_at"] == datetime(2026, 9, 14, 9, 34, 48, 217000, tzinfo=timezone.utc)
+    assert j["description"] == "Contract Type: Permanent\n- Shift work"
+    jd["jobSalary"] = {"displaySalary": "Salary negotiable", "from": 45000, "to": 60000, "type": {"name": "per annum"}}
+    jd["jobContractType"] = {"name": "Contract"}
+    r = reed.parse_detail(html.replace(json.dumps(nd), json.dumps(nd)), "https://www.reed.co.uk/jobs/x/57341124", NOW)
+    j = reed.parse_detail(f'<html><body><script id="__NEXT_DATA__" type="application/json">{json.dumps(nd)}</script></body></html>',
+                          "https://www.reed.co.uk/jobs/x/57341124", NOW)["job"]
+    assert (j["salary_min"], j["salary_max"], j["salary_period"]) == (None, None, None) and j["work_type"] == "contract"
+    jd["isLive"] = False
+    assert reed.parse_detail(f'<html><body><script id="__NEXT_DATA__" type="application/json">{json.dumps(nd)}</script></body></html>',
+                             "https://www.reed.co.uk/jobs/x/57341124", NOW)["status"] == "removed"
+
+
 def test_reed_sitemap_search_urls():
     from crawler.sources.reed import page_url, sitemap_search_urls
     xml = """<urlset><url><loc>https://www.reed.co.uk/jobs/1st-line-support-jobs?keywords=1st%20line%20support</loc></url>

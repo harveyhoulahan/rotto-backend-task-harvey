@@ -100,9 +100,55 @@ def _salary_from_jsonld(bs) -> tuple[Decimal | None, Decimal | None, str | None]
     return lo, hi, period
 
 
+def _job_details(soup: BeautifulSoup) -> Optional[dict]:
+    data = _next_data(soup)
+    jd = ((((data or {}).get("props") or {}).get("pageProps") or {}).get("consolidatedJobDetails") or {}).get("jobDetails")
+    return jd if isinstance(jd, dict) and jd.get("title") else None
+
+
+def _detail_from_job_details(jd: dict, soup: BeautifulSoup, url: str, now: datetime) -> dict:
+    if jd.get("isLive") is False or jd.get("isSuspended"):
+        return {"status": "removed", "evidence": "reed page data: job not live"}
+    sal = jd.get("jobSalary") or {}
+    shown = clean_text(sal.get("displaySalary")) or ""
+    lo, hi, per = parse_salary(shown)
+    if (lo is not None or hi is not None) and per is None:
+        per = {"per annum": "year", "per day": "day", "per hour": "hour"}.get(((sal.get("type") or {}).get("name") or "").lower())
+    loc = jd.get("jobLocation") or {}
+    contract = ((jd.get("jobContractType") or {}).get("name") or "")
+    hours = jd.get("jobEmploymentHours") or {}
+    hours_text = " ".join(t for t, on in (("full-time", hours.get("isFullTime")), ("part-time", hours.get("isPartTime"))) if on)
+    owner = jd.get("jobOwner") or {}
+    posted_by = soup.select_one('[data-qa="job-posted-by"]')
+    poster = clean_text(posted_by.get_text(" ")).partition(" by ")[2] if posted_by else None
+    logo_node = soup.select_one('[data-qa="company-logo-image"] img, img[data-qa="company-logo-image"]')
+    logo = (logo_node.get("src") or logo_node.get("data-src")) if logo_node else None
+    description = html_to_text(jd.get("description") or "")
+    job = {
+        "source": SOURCE, "source_job_id": str(jd.get("id")), "url": url.split("?")[0],
+        "title": clean_text(jd.get("title")),
+        "company": clean_text(owner.get("profileName")) or clean_text(poster) or None,
+        "company_logo_url": (BASE + logo if logo and logo.startswith("/") else logo) or None,
+        "location": clean_text(loc.get("locationName")) or ("Remote" if loc.get("isRemoteJob") else None),
+        "work_type": normalise_work_type(contract, hours_text),
+        "salary_min": lo, "salary_max": hi, "salary_period": per,
+        "posted_at": parse_posted_at(jd.get("displayDate"), now) or parse_posted_at(jd.get("createdDate"), now),
+        "description": description,
+        "_remote": bool(loc.get("isRemoteJob")) or (loc.get("inferredJobLocationType") == "remote"),
+        "_country": loc.get("countryCode"),
+        "_valid_through": jd.get("expiryDate"),
+    }
+    if not job["title"] or not description:
+        return {"status": "unknown"}
+    return {"status": "ok", "job": job}
+
+
 def parse_detail(html: str, url: str, now: datetime) -> dict:
     """-> {"status": "ok", "job"} | {"status": "removed", "evidence"} | {"status": "unknown"}"""
     soup = BeautifulSoup(html, "lxml")
+    jd = _job_details(soup)
+    if jd is not None:
+        return _detail_from_job_details(jd, soup, url, now)
     ld = _jsonld_jobposting(soup)
     head = soup.get_text(" ", strip=True)[:4000]
     if ld is None:

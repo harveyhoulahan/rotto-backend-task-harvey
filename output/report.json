@@ -1,62 +1,62 @@
 {
-  "started_at": "2026-10-03T05:07:49.141513+00:00",
-  "finished_at": "2026-10-03T05:09:05.381117+00:00",
-  "requests_total": 85,
-  "requests_blocked": 4,
+  "started_at": "2026-10-03T05:08:39.300945+00:00",
+  "finished_at": "2026-10-03T05:12:41.959008+00:00",
+  "requests_total": 492,
+  "requests_blocked": 48,
   "requests_by_status": {
-    "200": 81,
-    "403": 4
+    "200": 444,
+    "403": 48
   },
   "jobs_by_source": {
-    "indeed": 4485,
-    "linkedin": 991,
-    "reed": 2459
+    "linkedin": 1011,
+    "reed": 2600,
+    "indeed": 4485
   },
-  "duplicates_linked": 373,
-  "jobs_new": 175,
+  "duplicates_linked": 383,
+  "jobs_new": 153,
   "jobs_removed": 0,
-  "jobs_changed": 22,
-  "estimated_cost_usd": 0.1268,
-  "proxy_gb": 0.0159,
+  "jobs_changed": 234,
+  "estimated_cost_usd": 0.1805,
+  "proxy_gb": 0.0226,
   "proxy_usd_per_gb_assumed": 8.0,
-  "distinct_canonical_jobs": 7562,
+  "distinct_canonical_jobs": 7713,
   "jobs_reappeared": 0,
-  "rows_exported": 7935,
+  "rows_exported": 8096,
   "status": "interrupted",
   "sources": {
     "reed": {
-      "list_pages": 10,
-      "cards": 259,
-      "details": 4,
+      "list_pages": 20,
+      "cards": 516,
+      "details": 315,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "changed": 24,
-        "seen": 45,
-        "new": 1
+        "changed": 403,
+        "seen": 16,
+        "new": 140
       },
       "stop_reason": "stopped"
     },
     "linkedin": {
-      "list_pages": 18,
-      "cards": 180,
-      "details": 0,
+      "list_pages": 86,
+      "cards": 848,
+      "details": 13,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "seen": 180
+        "seen": 835,
+        "new": 13
       },
       "stop_reason": "stopped"
     },
     "indeed": {
-      "list_pages": 32,
-      "cards": 433,
-      "details": 174,
+      "list_pages": 24,
+      "cards": 127,
+      "details": 0,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "seen": 106,
-        "new": 174
+        "seen": 7
       },
       "stop_reason": "stopped"
     }
