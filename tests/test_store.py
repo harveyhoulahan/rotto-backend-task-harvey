@@ -1,5 +1,4 @@
 """Store behaviour against the test database (skipped when no Postgres is reachable)."""
-import os
 import threading
 from datetime import datetime, timedelta, timezone
 
