@@ -408,11 +408,16 @@ class Store:
                                   COALESCE(SUM(bytes),0) AS bytes
                            FROM requests WHERE run_id=%s""", (run_id,))
             rq = cur.fetchone()
+            cur.execute("""SELECT COUNT(*) AS n FROM (
+                               SELECT DISTINCT ON (url) outcome FROM requests WHERE run_id=%s
+                               ORDER BY url, attempt DESC) last
+                           WHERE outcome IN ('blocked', 'error')""", (run_id,))
+            failed = cur.fetchone()["n"]
             cur.execute("""SELECT COALESCE(status::text, 'error') AS k, COUNT(*) AS n
                            FROM requests WHERE run_id=%s GROUP BY 1 ORDER BY 1""", (run_id,))
             by_status = {r["k"]: r["n"] for r in cur.fetchall()}
         return {
-            "requests_total": rq["total"], "requests_blocked": rq["blocked"],
+            "requests_total": rq["total"], "requests_blocked": rq["blocked"], "requests_failed": failed,
             "requests_bytes": int(rq["bytes"]), "requests_by_status": by_status,
             "jobs_by_source": by_source, "duplicates_linked": linked,
             "distinct_canonical_jobs": canon,

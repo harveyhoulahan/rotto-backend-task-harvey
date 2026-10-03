@@ -70,6 +70,9 @@ are the heaviest (~60 KB on the wire) but the only source of full text. Embeddin
 in exchange for catching reworded reposts that hashing misses. Byte counts are wire estimates when the server sends
 no content-length (compressed size estimated from the encoding).
 
+`requests_blocked` counts every blocked attempt; `requests_failed` counts URLs still blocked or erroring after
+retries, which is what actually cost coverage.
+
 ## Cost
 
 `estimated_cost_usd` = wire GB × `PROXY_USD_PER_GB` (default 8). Measured per 1,000 pages: Indeed search ≈ 95 MB,

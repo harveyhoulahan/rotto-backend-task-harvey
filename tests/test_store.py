@@ -90,3 +90,15 @@ def test_locked_store_serialises_threads(store):
     [t.join() for t in threads]
     assert not errors
     assert locked.run_counts(run)["jobs_new"] == 30
+
+
+def test_run_counts_separate_blocked_attempts_from_failed_urls(store):
+    run = store.begin_run(NOW)
+    rec = {"run_id": run, "ts": NOW, "source": "linkedin", "kind": "detail", "status": 429, "bytes": 1000,
+           "latency_ms": 5, "block_reason": "http_429", "error": None, "session_tag": "chrome:a"}
+    store.log_request({**rec, "url": "u1", "attempt": 1, "outcome": "blocked"})
+    store.log_request({**rec, "url": "u1", "attempt": 2, "outcome": "ok", "status": 200, "block_reason": None})
+    store.log_request({**rec, "url": "u2", "attempt": 1, "outcome": "blocked"})
+    store.log_request({**rec, "url": "u2", "attempt": 2, "outcome": "blocked"})
+    counts = store.run_counts(run)
+    assert (counts["requests_total"], counts["requests_blocked"], counts["requests_failed"]) == (4, 3, 1)

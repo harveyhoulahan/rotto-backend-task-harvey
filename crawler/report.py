@@ -33,6 +33,7 @@ def write_exports(store: Store, out_dir: str, *, run_id: int, started_at: dateti
         "finished_at": finished_at.isoformat(),
         "requests_total": c["requests_total"],
         "requests_blocked": c["requests_blocked"],
+        "requests_failed": c["requests_failed"],
         "requests_by_status": c["requests_by_status"],
         "jobs_by_source": c["jobs_by_source"],
         "duplicates_linked": c["duplicates_linked"],
