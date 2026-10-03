@@ -51,6 +51,13 @@ title similarity, location agreement and no salary conflict; union-find assigns 
 - Not used: Indeed's internal GraphQL API (`apis.indeed.com/graphql`, needs Indeed's client key), CAPTCHA services,
   accounts, or any proxy other than the one provided.
 
+## Checking ourselves
+
+`make audit N=25` re-fetches a random sample per board and diffs every exported field against the live page, the
+same procedure the grading uses. `output/duplicates.jsonl` lists every linked pair with the evidence (text
+similarity, title overlap, rule) so dedupe decisions can be reviewed one by one. Thresholds were calibrated
+offline against labelled borderline pairs; the labelling tooling lives in `tools/` and is never called by the crawler.
+
 ## Tradeoffs
 
 Indeed volume is bounded by query breadth, not pages; descriptions cost one request per 15 jobs. Reed detail pages
