@@ -100,7 +100,7 @@ def _salary_from_jsonld(bs) -> tuple[Decimal | None, Decimal | None, str | None]
     return lo, hi, period
 
 
-def _job_details(soup: BeautifulSoup) -> Optional[dict]:
+def _job_details(soup: BeautifulSoup) -> dict | None:
     data = _next_data(soup)
     jd = ((((data or {}).get("props") or {}).get("pageProps") or {}).get("consolidatedJobDetails") or {}).get("jobDetails")
     return jd if isinstance(jd, dict) and jd.get("title") else None

@@ -81,6 +81,19 @@ class Settings:
     max_attempts: int = field(default_factory=lambda: _env_int("MAX_ATTEMPTS", 3))
     request_timeout_s: float = field(default_factory=lambda: _env_float("REQUEST_TIMEOUT_S", 30.0))
     proxy_usd_per_gb: float = field(default_factory=lambda: _env_float("PROXY_USD_PER_GB", 8.0))
+    source_shares: dict = field(default_factory=lambda: _shares(os.getenv("SOURCE_SHARES", "linkedin=0.45,indeed=0.30,reed=0.25")))
+
+
+def _shares(raw: str) -> dict:
+    out = {}
+    for part in raw.split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            try:
+                out[k.strip()] = float(v)
+            except ValueError:
+                pass
+    return out
 
 
 def settings() -> Settings:

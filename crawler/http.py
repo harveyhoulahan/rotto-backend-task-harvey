@@ -82,6 +82,26 @@ class Fetcher:
         self.stop = threading.Event()
         per_source = os.getenv(f"IMPERSONATE_PROFILES_{source.upper()}", "")
         self.profiles = [p.strip() for p in per_source.split(",") if p.strip()] or PROFILES
+        self.sticky_n = int(os.getenv(f"STICKY_REQUESTS_{source.upper()}", "0"))
+
+    def _thread_session(self):
+        """For sticky_n > 0: one proxy session (same IP, cookies) per worker for up to sticky_n requests."""
+        tl = self._tl
+        if getattr(tl, "session", None) is None or tl.count >= self.sticky_n:
+            if getattr(tl, "session", None) is not None:
+                tl.session.close()
+            tl.tag = self._new_tag()
+            tl.profile = random.choice(self.profiles)
+            tl.session = cffi_requests.Session(impersonate=tl.profile, use_thread_local_curl=False)
+            tl.count = 0
+        tl.count += 1
+        return tl.session, tl.tag, tl.profile
+
+    def _drop_thread_session(self):
+        tl = self._tl
+        if getattr(tl, "session", None) is not None:
+            tl.session.close()
+            tl.session = None
 
     @staticmethod
     def _new_tag() -> str:
@@ -98,11 +118,6 @@ class Fetcher:
                     pass
                 self._session = cffi_requests.Session(impersonate=self.impersonate, use_thread_local_curl=False)
 
-    def _proxies(self) -> dict | None:
-        if not self.proxy:
-            return None
-        u = self.proxy.url(self._session_tag)
-        return {"http": u, "https": u}
 
     def _pace(self) -> None:
         last = getattr(self._tl, "last", 0.0)
@@ -150,17 +165,25 @@ class Fetcher:
             t0 = time.perf_counter()
             status = None
             text, nbytes, hdr, final_url, err = "", 0, {}, None, None
-            profile = self.impersonate if self._session is not None else random.choice(self.profiles)
+            tag = self._session_tag
+            if self._session is not None:
+                client, profile, ephemeral = self._session, self.impersonate, False
+            elif self.sticky_n > 0:
+                client, tag, profile = self._thread_session()
+                ephemeral = False
+            else:
+                profile = random.choice(self.profiles)
+                client, ephemeral = cffi_requests.Session(impersonate=profile, use_thread_local_curl=False), True
             try:
-                client = self._session or cffi_requests.Session(impersonate=profile, use_thread_local_curl=False)
-                r = client.get(url, headers=hdrs, proxies=self._proxies(), timeout=self.s.request_timeout_s,
-                               allow_redirects=True)
+                purl = self.proxy.url(tag) if self.proxy else None
+                r = client.get(url, headers=hdrs, proxies={"http": purl, "https": purl} if purl else None,
+                               timeout=self.s.request_timeout_s, allow_redirects=True)
                 status = r.status_code
                 hdr = {k.lower(): v for k, v in r.headers.items()}
                 nbytes = _wire_bytes(client, r)
                 text = r.text if isinstance(r.text, str) else r.content.decode("utf-8", "replace")
                 final_url = str(r.url)
-                if client is not self._session:
+                if ephemeral:
                     client.close()
             except Exception as e:  # noqa: BLE001
                 err = f"{type(e).__name__}: {e}"
@@ -173,7 +196,7 @@ class Fetcher:
             if err:
                 outcome, reason = "error", _error_class(err)
             self._log({"run_id": self.run_id, "ts": datetime.now(timezone.utc), "source": self.source, "kind": kind,
-                       "url": url, "attempt": attempt, "session_tag": self._session_tag or profile, "status": status,
+                       "url": url, "attempt": attempt, "session_tag": f"{profile}:{tag}" if tag else profile, "status": status,
                        "bytes": nbytes, "latency_ms": latency, "outcome": outcome, "block_reason": reason,
                        "error": err})
             last = Response(url, status, text, nbytes, latency, outcome, reason, err, final_url, hdr)
@@ -184,6 +207,8 @@ class Fetcher:
             rate_signal = outcome == "blocked" or (err and re.search(r"ssl|eof|reset|timeout|timed out", err, re.I))
             if outcome == "blocked" or rate_signal:
                 self.rotate()
+                if self.sticky_n > 0:
+                    self._drop_thread_session()
             base = 20.0 if rate_signal else 5.0
             time.sleep(base * (2 ** (attempt - 1)) * random.uniform(0.8, 1.2))
         return last  # type: ignore[return-value]

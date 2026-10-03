@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
 
 COPY crawler/ ./crawler/
 COPY tests/ ./tests/
+COPY tools/ ./tools/
 
 RUN mkdir -p /app/output /app/logs
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false

@@ -28,6 +28,7 @@ def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budg
     store = LockedStore(Store(dsn))
     fetcher = Fetcher(source=name, proxy=proxy, settings=s, store=store, run_id=run_id, budget=budget, sticky=sticky,
                       log_path=os.path.join(log_dir, f"requests-{run_id}.jsonl"))
+    fetcher.budget = Budget(int(budget.max_bytes * s.source_shares.get(name, 1 / len(SOURCES))), budget.max_seconds)
     fetcher.stop = stop
     ctx = Ctx(source=name, store=store, fetcher=fetcher, run_id=run_id, now=now, s=s)
     try:
@@ -92,8 +93,8 @@ def main() -> int:
                 stats[name] = f.result()
         if stop.is_set():
             status = "interrupted"
-        elif budget.exhausted():
-            status = f"stopped: {budget.exhausted()}"
+        elif budget.exhausted() or all(st.get("stop_reason") for st in stats.values()):
+            status = "stopped: " + (budget.exhausted() or ", ".join(f"{k} {v.get('stop_reason')}" for k, v in stats.items()))
 
         dedupe.run(store, run_id, Embedder.from_env())
 

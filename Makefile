@@ -1,4 +1,12 @@
-.PHONY: crawl test loop export up down logs psql crawl-local test-local
+.PHONY: crawl test loop export up down logs psql crawl-local test-local audit relink
+
+# Re-fetch a random sample per board and diff stored fields against the live page (uses the proxy).
+audit: up
+	docker compose run --rm crawler python tools/audit.py --n $(or $(N),25)
+
+# Recompute canonical_job_id over all live rows with the current dedupe rules.
+relink: up
+	docker compose run --rm crawler python -m crawler.main --relink
 
 # The grader path: `docker compose up -d` starts Postgres; `make crawl` runs one incremental
 # crawl inside the crawler image (no local Python needed). Proxy credentials come from the
