@@ -26,10 +26,13 @@ def test_same_job_two_boards_links_with_stable_canonical():
     assert dict((i, c) for c, i in dedupe.link(rows)) == {"linkedin:1": "reed:9"}
 
 
-def test_different_company_needs_near_identical_text():
+def test_different_company_needs_near_identical_text_on_the_same_board():
+    rows = [row("linkedin:1", "Senior Python Developer", "Acme Analytics", "Manchester", D1, 1),
+            row("linkedin:2", "Senior Python Developer", "Globex Ltd", "Manchester", D1_REWORDED, 2)]
+    assert dedupe.link(rows) == []
     rows = [row("linkedin:1", "Senior Python Developer", "Acme Analytics", "Manchester", D1, 1),
             row("reed:2", "Senior Python Developer", "Globex Ltd", "Manchester", D1_REWORDED, 2)]
-    assert dedupe.link(rows) == []
+    assert dedupe.link(rows) == [("linkedin:1", "reed:2")]
     rows = [row("linkedin:1", "Senior Python Developer", "Acme Analytics", "Manchester", D1, 1),
             row("reed:2", "Senior Python Developer", "Globex Recruitment", "Manchester", D1, 2)]
     assert dedupe.link(rows) == [("linkedin:1", "reed:2")]
@@ -147,3 +150,17 @@ def test_nation_level_location_conflicts_with_an_english_town():
     assert _same_loc({"location": "Belfast"}, {"location": "Northern Ireland"}) is not False
     assert _same_loc({"location": "Cardiff, Wales"}, {"location": "Wolverhampton"}) is False
     assert decide(_row(7, "Tax Manager", "Broadgate", "Leeds, England"), _row(8, "Tax Manager", "Broadgate", "Scotland, United Kingdom")) is None
+
+
+def test_other_board_same_title_and_town_links_across_company_names():
+    a = row("indeed:1", "Hotel Kitchen Manager", "Premier Inn", "Enfield EN3 7XY", D2, 1, embedding=[1.0, 0.0])
+    b = row("linkedin:2", "Hotel Kitchen Manager", "Whitbread", "Enfield, England, United Kingdom", D2, 2, embedding=[0.88, 0.475])
+    assert dedupe.text_similarity(a, b) < 0.94 and dedupe.is_duplicate(a, b)
+    same_board = dict(b, id="indeed:3", source="indeed")
+    assert not dedupe.is_duplicate(a, same_board)
+    other_town = dict(b, location="Bristol, England, United Kingdom")
+    assert not dedupe.is_duplicate(a, other_town)
+    generic = dict(b, location="United Kingdom", description=D2)
+    assert not dedupe.is_duplicate(a, generic) or dedupe._same_loc(a, generic) is True
+    reworded_title = dict(b, title="Kitchen Manager")
+    assert not dedupe.is_duplicate(a, reworded_title)

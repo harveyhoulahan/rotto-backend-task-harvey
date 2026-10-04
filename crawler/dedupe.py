@@ -281,7 +281,12 @@ def decide(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: f
             return {**ev, "rule": "same company and title, text >= 0.80"}
         return None
     if ca and cb:
-        return {**ev, "rule": "different company names, text >= %.2f" % t_cross_company} if sim >= t_cross_company else None
+        if sim >= t_cross_company:
+            return {**ev, "rule": "different company names, text >= %.2f" % t_cross_company}
+        if (sim >= 0.85 and same_title and a.get("source") and b.get("source") and a["source"] != b["source"]
+                and _same_loc(a, b) is True):
+            return {**ev, "rule": "other board, same title and town, text >= 0.85"}
+        return None
     return {**ev, "rule": "company unknown, text >= %.2f" % t_unknown_company} if sim >= t_unknown_company else None
 
 
