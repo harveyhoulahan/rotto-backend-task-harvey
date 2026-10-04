@@ -57,8 +57,9 @@ class Response:
 
 
 class Wire:
-    """Exact bytes through the proxy for the current transfer, from libcurl's debug callback: request and
-    response headers, compressed body and TLS records in both directions. Reset before each request."""
+    """Bytes for the current transfer from libcurl's debug callback: request and response headers, the compressed
+    body and TLS handshake records. Conservative: headers are counted decoded, while HTTP/2 sends them compressed,
+    so real tunnel bytes measured 77-100% of this. Reset before each request."""
     COUNTED = {1, 2, 3, 4, 5, 6}
 
     def __init__(self):
@@ -133,7 +134,6 @@ class Fetcher:
     def _new_tag() -> str:
         return "".join(random.choices(string.ascii_lowercase + string.digits, k=10))
 
-
     def _pace(self) -> None:
         last = getattr(self._tl, "last", 0.0)
         wait = last + self.s.min_interval_s + random.uniform(0, self.s.jitter_s) - time.monotonic()
@@ -173,8 +173,7 @@ class Fetcher:
             return "empty", None
         return "ok", None
 
-    def get(self, url: str, *, kind: str = "list", headers: dict | None = None,
-            retry_not_found: bool = False, method: str = "GET") -> Response:
+    def get(self, url: str, *, kind: str = "list", headers: dict | None = None, method: str = "GET") -> Response:
         hdrs = dict(UK_HEADERS)
         if headers:
             hdrs.update(headers)
@@ -224,7 +223,7 @@ class Fetcher:
                        "bytes": nbytes, "latency_ms": latency, "outcome": outcome, "block_reason": reason,
                        "error": err})
             last = Response(url, status, text, nbytes, latency, outcome, reason, err, final_url, hdr)
-            if outcome == "ok" or (outcome == "not_found" and not retry_not_found) or outcome == "empty":
+            if outcome in ("ok", "not_found", "empty"):
                 return last
             if attempt == self.s.max_attempts:
                 return last

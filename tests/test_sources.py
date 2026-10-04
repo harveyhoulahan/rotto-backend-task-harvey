@@ -42,7 +42,7 @@ class FakeFetcher:
         self.stop = threading.Event()
         self.budget = Budget(10**9, 3600)
 
-    def get(self, url, kind="list", headers=None, retry_not_found=False, method="GET"):
+    def get(self, url, kind="list", headers=None, method="GET"):
         self.calls.append(f"{method} {url}" if method != "GET" else url)
         return self.responses.get(url, Response(url, 404, "", 0, 1, "not_found"))
 
