@@ -285,3 +285,17 @@ def test_breaker_pauses_a_refused_board_and_backs_off(monkeypatch):
     for _ in range(10):
         b.record(False)
     assert b.pause == 90
+
+
+def test_first_sweep_stops_after_a_run_of_pages_with_nothing_new(ctx):
+    for i in range(10, 20):
+        u = f"https://r/jobs/x/{i}"
+        ctx.fetcher.responses[u] = ok(u, DESC)
+        assert fetch_detail(ctx, card(i), u, parse_ok) == "stored"
+    known = iter(range(10, 20))
+    pages = {f"p{p}": [card(500 + p)] if p in (0, 3) else [card(next(known))] for p in range(8)}
+    pages.update({f"p{p}": [card(500 + p)] for p in range(8, 30)})
+    ctx.fetcher.responses.update({f"list?p={p}": ok(f"list?p={p}", f"p{p}") for p in range(30)})
+    due = paginate(ctx, lambda p: f"list?p={p}", lambda html: pages.get(html, []), max_pages=30, parallel=1, stop_after_empty=3)
+    assert [c["source_job_id"] for c, r in due if r == "new"] == ["500", "503"]
+    assert ctx.stats["list_pages"] == 7

@@ -14,6 +14,7 @@ POSTING = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{}"
 PAGE = 10
 TPR = os.getenv("LINKEDIN_TPR", "r604800")
 WIDE_TPR = os.getenv("LINKEDIN_WIDE_TPR", "r2592000")
+STOP_AFTER_EMPTY = int(os.getenv("LINKEDIN_STOP_AFTER_EMPTY", "5"))
 
 
 def search_url(location: str, keywords: str, page: int, tpr: str = TPR) -> str:
@@ -44,7 +45,8 @@ def crawl(ctx: Ctx) -> None:
         loc, kw, *window = q.split("|")
         tpr = window[0] if window else TPR
         due = paginate(ctx, lambda p, loc=loc, kw=kw, tpr=tpr: search_url(loc, kw, p, tpr), P.parse_search,
-                       max_pages=100, stop_when_known=ctx.store.has_run("linkedin", q), parallel=ctx.workers or ctx.s.workers)
+                       max_pages=100, stop_when_known=ctx.store.has_run("linkedin", q), parallel=STOP_AFTER_EMPTY,
+                       stop_after_empty=STOP_AFTER_EMPTY)
         ctx.log(f"{loc} / '{kw}' {tpr}: {len(due)} details due")
         run_details(ctx, due, detail_url, parse)
         ctx.store.mark_query("linkedin", q, ctx.now, sum(1 for _, r in due if r == "new"))

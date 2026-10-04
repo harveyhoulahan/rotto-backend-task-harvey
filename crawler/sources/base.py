@@ -180,12 +180,16 @@ def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[
 
 
 def paginate(ctx: Ctx, pages: Callable[[int], str], parse_list: Callable[[str], list[dict]], *,
-             max_pages: int, kind: str = "list", stop_when_known: bool = False, parallel: int = 1) -> list[tuple[dict, str]]:
+             max_pages: int, kind: str = "list", stop_when_known: bool = False, parallel: int = 1,
+             stop_after_empty: int = 0) -> list[tuple[dict, str]]:
     """Walk a newest-first query, `parallel` pages per batch, reconciled in page order. With stop_when_known,
     stop once a page past the second holds nothing new, since older pages were covered by a previous run
-    (lifecycle of those rows is handled by re-checks); batches shrink to 3 then so little is over-fetched."""
+    (lifecycle of those rows is handled by re-checks); batches shrink to 3 then so little is over-fetched.
+    On a first sweep, stop_after_empty ends it after that many pages in a row with no new job: a search that
+    overlaps others (a town inside a city's radius) stops early, a productive one still goes deep."""
     due: list[tuple[dict, str]] = []
     seen_ids: set[str] = set()
+    empty_run = 0
     width = min(3 if stop_when_known else max(1, parallel), max_pages)
     page = 0
     with ThreadPoolExecutor(max_workers=width) as pool:
@@ -204,7 +208,11 @@ def paginate(ctx: Ctx, pages: Callable[[int], str], parse_list: Callable[[str], 
                 seen_ids.update(c["source_job_id"] for c in new)
                 page_due = reconcile_cards(ctx, new)
                 due.extend(page_due)
-                if stop_when_known and p >= 2 and not any(reason == "new" for _, reason in page_due):
+                found_new = any(reason == "new" for _, reason in page_due)
+                if stop_when_known and p >= 2 and not found_new:
+                    return due
+                empty_run = 0 if found_new else empty_run + 1
+                if stop_after_empty and not stop_when_known and empty_run >= stop_after_empty:
                     return due
             page = batch[-1] + 1
     return due
