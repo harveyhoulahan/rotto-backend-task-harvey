@@ -43,6 +43,14 @@ def run_budget_mb(max_mb: float, yields: dict[str, tuple[int, int]], reference_p
     return round(max_mb * factor, 1)
 
 
+def paced_budget_mb(target_gb: float, used_gb: float, deadline: datetime, now: datetime, period_s: float) -> float:
+    """Spread what is left of a byte target evenly over the runs left before a deadline. A run that underspends
+    leaves more for the next; the last run before the deadline may spend everything left."""
+    left_mb = max(0.0, (target_gb - used_gb) * 1000)
+    runs_left = (deadline - now).total_seconds() / period_s
+    return round(left_mb if runs_left <= 1 else left_mb / runs_left, 1)
+
+
 def crawl_source(name: str, dsn: str, run_id: int, now: datetime, s, proxy, budget: Budget, stop: threading.Event,
                  log_dir: str, share: float) -> dict:
     module = SOURCES[name]
@@ -95,10 +103,10 @@ def main() -> int:
         status = "relink"
     elif not args.export_only:
         proxy = load_proxy()
-        used_gb = store.total_bytes() / 1e9
+        used_gb = store.total_bytes() / 1e9 + s.proxy_gb_unlogged
         if s.max_total_gb and used_gb >= s.max_total_gb:
             store.finish_run(run_id, datetime.now(timezone.utc), "proxy cap", {})
-            print(f"proxy cap: {used_gb:.2f} GB logged across all runs >= MAX_TOTAL_GB={s.max_total_gb}; nothing was requested")
+            print(f"proxy cap: {used_gb:.2f} GB used >= MAX_TOTAL_GB={s.max_total_gb}; nothing was requested")
             return 3
         if proxy is None and not args.allow_no_proxy:
             store.finish_run(run_id, datetime.now(timezone.utc), "no_proxy", {})
@@ -107,7 +115,11 @@ def main() -> int:
             return 2
         prev = store.last_finished_run()
         yields = store.source_yields(prev) if prev else {}
-        run_mb = run_budget_mb(s.max_run_mb, yields, s.reference_new_per_gb, s.min_run_fraction)
+        if s.spend_target_gb and s.spend_by:
+            deadline = datetime.fromisoformat(s.spend_by)
+            run_mb = min(s.max_run_mb, paced_budget_mb(s.spend_target_gb, used_gb, deadline, started, s.loop_period_s))
+        else:
+            run_mb = run_budget_mb(s.max_run_mb, yields, s.reference_new_per_gb, s.min_run_fraction)
         print(f"run {run_id}: sources={sources} proxy={'yes' if proxy else 'NO'} "
               f"budget={run_mb:.0f}MB/{s.max_run_minutes:.0f}min details<={s.max_details_per_source}/source")
         budget = Budget(int(run_mb * 1e6), s.max_run_minutes * 60)

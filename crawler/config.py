@@ -91,6 +91,10 @@ class Settings:
     max_total_gb: float = field(default_factory=lambda: _env_float("MAX_TOTAL_GB", 0.0))
     reference_new_per_gb: float = field(default_factory=lambda: _env_float("REFERENCE_NEW_PER_GB", 0.0))
     min_run_fraction: float = field(default_factory=lambda: _env_float("MIN_RUN_FRACTION", 0.4))
+    spend_target_gb: float = field(default_factory=lambda: _env_float("SPEND_TARGET_GB", 0.0))
+    spend_by: str = field(default_factory=lambda: os.getenv("SPEND_BY", ""))
+    proxy_gb_unlogged: float = field(default_factory=lambda: _env_float("PROXY_GB_UNLOGGED", 0.0))
+    loop_period_s: float = field(default_factory=lambda: _env_float("LOOP_PERIOD_S", 3600.0))
 
 
 def _shares(raw: str) -> dict:

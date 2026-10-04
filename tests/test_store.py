@@ -129,3 +129,12 @@ def test_run_budget_scales_with_last_yield_within_floor_and_ceiling():
     assert run_budget_mb(85, {"a": (2000, 100_000_000)}, 40000, 0.4) == 42.5
     assert run_budget_mb(85, {"a": (100, 100_000_000)}, 40000, 0.4) == 34.0
     assert run_budget_mb(85, {"a": (9000, 100_000_000)}, 0, 0.4) == 85
+
+
+def test_paced_budget_spreads_what_is_left_over_the_runs_left():
+    from crawler.main import paced_budget_mb
+    deadline = NOW + timedelta(hours=10)
+    assert paced_budget_mb(10.0, 4.0, deadline, NOW, 3600) == 600.0
+    assert paced_budget_mb(10.0, 4.0, deadline, NOW + timedelta(hours=9, minutes=30), 3600) == 6000.0
+    assert paced_budget_mb(10.0, 10.5, deadline, NOW, 3600) == 0.0
+    assert paced_budget_mb(10.0, 9.0, NOW - timedelta(hours=1), NOW, 3600) == 1000.0
