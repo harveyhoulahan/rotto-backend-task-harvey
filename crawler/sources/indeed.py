@@ -16,10 +16,14 @@ BATCH = int(os.getenv("INDEED_DESC_BATCH", "15"))
 REVISIT_HOURS = float(os.getenv("INDEED_REVISIT_HOURS", "2"))
 DESC_BYTES = 35_000
 FROMAGE = os.getenv("INDEED_FROMAGE", "3")
+RELEVANCE_FROMAGE = os.getenv("INDEED_RELEVANCE_FROMAGE", "14")
 
 
-def search_url(location: str, keywords: str) -> str:
-    return f"{P.BASE}/jobs?" + urlencode({"q": keywords, "l": location, "sort": "date", "fromage": FROMAGE})
+def search_url(location: str, keywords: str, relevance: bool = False) -> str:
+    """Logged out, a search shows page 1 only: 15 jobs. Sorted by date that is the newest 15; sorted by relevance
+    over two weeks it is a different 15 (measured: 61% unseen against 24%), so each search has two views."""
+    order = {"fromage": RELEVANCE_FROMAGE} if relevance else {"sort": "date", "fromage": FROMAGE}
+    return f"{P.BASE}/jobs?" + urlencode({"q": keywords, "l": location, **order})
 
 
 def descs_url(jks: list[str]) -> str:
@@ -30,7 +34,8 @@ def queries() -> list[str]:
     towns = [f"{t}|" for t in UK_TOWNS]
     big = [f"{c}|{kw}" for kw in KEYWORDS if kw for c in CITIES[:40]]
     rest = [f"{t}|{kw}" for kw in KEYWORDS if kw for t in UK_TOWNS if t not in CITIES[:40]]
-    return towns + big + rest
+    rel = lambda qs: [f"{q}|relevance" for q in qs]  # noqa: E731
+    return towns + big + rel(towns) + rel(big) + rest + rel(rest)
 
 
 def crawl(ctx: Ctx) -> None:
@@ -42,8 +47,8 @@ def crawl(ctx: Ctx) -> None:
     def search(q: str):
         if not ctx.budget_left():
             return q, None
-        loc, kw = q.split("|", 1)
-        return q, ctx.fetcher.get(search_url(loc, kw), kind="list")
+        loc, kw, *view = q.split("|")
+        return q, ctx.fetcher.get(search_url(loc, kw, relevance=bool(view)), kind="list")
 
     def reserve_needed() -> bool:
         """Stop searching while there is still budget for the descriptions of the jobs already found."""

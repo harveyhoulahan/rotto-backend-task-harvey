@@ -13,10 +13,11 @@ SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search
 POSTING = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{}"
 PAGE = 10
 TPR = os.getenv("LINKEDIN_TPR", "r604800")
+WIDE_TPR = os.getenv("LINKEDIN_WIDE_TPR", "r2592000")
 
 
-def search_url(location: str, keywords: str, page: int) -> str:
-    return SEARCH + "?" + urlencode({"keywords": keywords, "location": location, "f_TPR": TPR,
+def search_url(location: str, keywords: str, page: int, tpr: str = TPR) -> str:
+    return SEARCH + "?" + urlencode({"keywords": keywords, "location": location, "f_TPR": tpr,
                                      "sortBy": "DD", "start": page * PAGE})
 
 
@@ -25,9 +26,13 @@ def detail_url(card: dict) -> str:
 
 
 def queries() -> list[str]:
+    """Each search on the past 30 days first (location|keywords|window), then on the past week as a cheap freshness
+    revisit (location|keywords). Live jobs posted 8-30 days ago never appear in a one-week search: on sample
+    searches 55% of 30-day cards were unseen against 10-30% of one-week cards."""
     out = ["United Kingdom|"] + [f"{t}, United Kingdom|" for t in UK_TOWNS]
     out += [f"United Kingdom|{kw}" for kw in KEYWORDS if kw]
-    return out + [f"{c}, United Kingdom|{kw}" for kw in KEYWORDS if kw for c in CITIES[:25]]
+    out += [f"{c}, United Kingdom|{kw}" for kw in KEYWORDS if kw for c in CITIES[:25]]
+    return [f"{q}|{WIDE_TPR}" for q in out] + out if WIDE_TPR else out
 
 
 def crawl(ctx: Ctx) -> None:
@@ -36,9 +41,10 @@ def crawl(ctx: Ctx) -> None:
     for q in ctx.store.order_queries("linkedin", queries()):
         if not ctx.budget_left():
             break
-        loc, kw = q.split("|", 1)
-        due = paginate(ctx, lambda p, loc=loc, kw=kw: search_url(loc, kw, p), P.parse_search,
+        loc, kw, *window = q.split("|")
+        tpr = window[0] if window else TPR
+        due = paginate(ctx, lambda p, loc=loc, kw=kw, tpr=tpr: search_url(loc, kw, p, tpr), P.parse_search,
                        max_pages=100, stop_when_known=ctx.store.has_run("linkedin", q), parallel=ctx.workers or ctx.s.workers)
-        ctx.log(f"{loc} / '{kw}': {len(due)} details due")
+        ctx.log(f"{loc} / '{kw}' {tpr}: {len(due)} details due")
         run_details(ctx, due, detail_url, parse)
         ctx.store.mark_query("linkedin", q, ctx.now, sum(1 for _, r in due if r == "new"))

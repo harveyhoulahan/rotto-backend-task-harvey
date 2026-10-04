@@ -218,3 +218,18 @@ def test_reed_shown_location():
     assert reed._shown_location({"locationName": "Bedfordshire", "countyName": "Bedfordshire"}) == "Bedfordshire"
     assert reed._shown_location({"locationName": None, "countyName": "Essex"}) == "Essex"
     assert reed._shown_location({}) is None
+
+
+def test_search_variants():
+    from crawler.sources import indeed as I
+    from crawler.sources import linkedin as L
+    lq = L.queries()
+    assert "United Kingdom|nurse" in lq and f"United Kingdom|nurse|{L.WIDE_TPR}" in lq
+    assert lq.index(f"United Kingdom|nurse|{L.WIDE_TPR}") < lq.index("United Kingdom|nurse")
+    assert "f_TPR=r2592000" in L.search_url("Leeds, United Kingdom", "nurse", 2, "r2592000") and "start=20" in L.search_url("Leeds", "", 2)
+    iq = I.queries()
+    town = I.UK_TOWNS[0]
+    assert iq.index(f"{town}|") < iq.index(f"{town}||relevance")
+    assert iq.index(f"{town}||relevance") < iq.index(next(q for q in iq if q.count("|") == 1 and q.split("|")[0] not in I.CITIES[:40] and q.split("|")[1]))
+    assert "sort=date" in I.search_url("Leeds", "nurse") and "sort=" not in I.search_url("Leeds", "nurse", relevance=True)
+    assert "fromage=14" in I.search_url("Leeds", "nurse", relevance=True)
