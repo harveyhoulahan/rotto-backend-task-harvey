@@ -29,6 +29,7 @@ def town_url(town: str) -> str:
 
 
 TAKE = int(os.getenv("REED_TAKE", "500"))
+STOP_AFTER_EMPTY = int(os.getenv("REED_STOP_AFTER_EMPTY", "2"))
 
 
 def page_url(base: str, page: int) -> str:
@@ -103,7 +104,7 @@ def crawl(ctx: Ctx) -> None:
         if not ctx.budget_left():
             break
         due = paginate(ctx, lambda p, b=base: page_url(b, p), P.parse_list, max_pages=depth,
-                       stop_when_known=ctx.store.has_run("reed", base))
+                       stop_when_known=ctx.store.has_run("reed", base), stop_after_empty=STOP_AFTER_EMPTY)
         ctx.log(f"{base.replace(P.BASE + '/jobs/', '')[:60]}: {len(due)} details due")
         run_details(ctx, due, detail_url, parse, fetch=lambda card: fetch_job(ctx, card))
         ctx.store.mark_query("reed", base, ctx.now, sum(1 for _, r in due if r == "new"))
