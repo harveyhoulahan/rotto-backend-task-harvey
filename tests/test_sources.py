@@ -209,3 +209,28 @@ def test_reed_rechecks_before_spending_on_searches(ctx, monkeypatch):
     monkeypatch.setattr(R, "paginate", lambda *a, **k: order.append("search") or [])
     R.crawl(ctx)
     assert order == ["recheck", "search"]
+
+
+def test_reed_api_falls_back_to_the_page_and_only_removes_on_a_real_not_found(ctx):
+    import json as _json
+
+    from crawler.parse import reed as RP
+    from crawler.sources import reed as R
+    from tests.test_parsers import REED_API
+    page = "https://www.reed.co.uk/jobs/support-worker/1"
+    c = {"source": "reed", "source_job_id": "1", "url": page, "title": "Support Worker"}
+    body = _json.loads(_json.dumps(REED_API)); body["result"]["jobDetails"]["id"] = 1
+    ctx.fetcher.responses = {RP.api_url("1"): ok(RP.api_url("1"), _json.dumps(body))}
+    assert R.fetch_job(ctx, c) == "stored" and ctx.fetcher.calls == [RP.api_url("1")]
+    ctx.fetcher.calls.clear()
+    ctx.fetcher.responses = {RP.api_url("1"): Response(RP.api_url("1"), 404, '{"message":"no Route matched"}', 0, 1, "not_found")}
+    assert R.fetch_job(ctx, c) == "removed"
+    assert ctx.fetcher.calls == [RP.api_url("1"), page]
+    assert ctx.store.get("reed:1")["removed_at"] is not None
+    ctx.store.observe(ctx.run_id, {**c, "description": "x"}, NOW, full=True)
+    ctx.fetcher.responses = {RP.api_url("1"): Response(RP.api_url("1"), 404, '{"message":"no Route matched"}', 0, 1, "not_found"),
+                             page: ok(page, "<html><body>nothing parseable here at all</body></html>" * 10)}
+    assert R.fetch_job(ctx, c) == "unknown"
+    assert ctx.store.get("reed:1")["removed_at"] is None
+    ctx.fetcher.responses = {RP.api_url("1"): Response(RP.api_url("1"), 404, '"Job not found for Id: 1"', 0, 1, "not_found")}
+    assert R.fetch_job(ctx, c) == "removed" and ctx.store.get("reed:1")["removed_at"] is not None

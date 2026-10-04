@@ -162,8 +162,8 @@ def test_reed_sitemap_search_urls():
     urls = sitemap_search_urls(xml)
     assert urls == ["https://www.reed.co.uk/jobs/1st-line-support-jobs?keywords=1st%20line%20support",
                     "https://www.reed.co.uk/jobs/1st-line-support-jobs-in-leeds?locationid=1&keywords=1st%20line%20support"]
-    assert page_url(urls[1], 2).endswith("&sortby=DisplayDate&pageno=3")
-    assert page_url("https://www.reed.co.uk/jobs/jobs-in-leeds", 0) == "https://www.reed.co.uk/jobs/jobs-in-leeds?sortby=DisplayDate"
+    assert page_url(urls[1], 2).endswith("&sortby=DisplayDate&take=500&pageno=3")
+    assert page_url("https://www.reed.co.uk/jobs/jobs-in-leeds", 0) == "https://www.reed.co.uk/jobs/jobs-in-leeds?sortby=DisplayDate&take=500"
 
 
 def test_reed_list_links_fallback():
@@ -184,3 +184,37 @@ def test_reed_list_next_data():
     assert c["source_job_id"] == "57344012" and c["url"] == "https://www.reed.co.uk/jobs/zoom-acton-cycle-delivery/57344012"
     assert c["title"] == "Cycle Delivery Team Member" and c["location"] == "London"
     assert c["_logo"] == "https://www.reed.co.uk/logos/x.png"
+
+
+REED_API = {"result": {"jobDetails": {
+    "id": 57350668, "title": "Male Support Worker", "description": "<p>Support adults in <b>Leeds</b>.</p><ul><li>Days</li></ul>",
+    "isLive": True, "isSuspended": False, "displayDate": "2026-10-01T09:00:00",
+    "jobLocation": {"locationName": "Queensbury", "countyName": "West Yorkshire", "countryCode": "GB"},
+    "jobOwner": {"profileName": None, "ouName": "Turning Point", "profileLogoImage": "Banner_1.png", "ouLogoImage": "Logo_1.png"},
+    "jobSalary": {"displaySalary": "£ 28,000 - £ 33,000 per annum", "type": {"name": "per annum"}},
+    "jobContractType": {"name": "Permanent"}, "jobEmploymentHours": {"isFullTime": True, "isPartTime": False}}}}
+
+
+def test_reed_api_detail():
+    import json as _json
+    url = "https://www.reed.co.uk/jobs/male-support-worker/57350668"
+    r = reed.parse_api(_json.dumps(REED_API), url, NOW)
+    j = r["job"]
+    assert r["status"] == "ok" and j["title"] == "Male Support Worker" and j["company"] == "Turning Point"
+    assert j["location"] == "Queensbury, West Yorkshire" and j["work_type"] == "full time"
+    assert j["company_logo_url"] == "https://resources.reed.co.uk/profileimages/logos/thumbs/Logo_1.png?w=384&q=75"
+    assert (j["salary_min"], j["salary_max"], j["salary_period"]) == (Decimal("28000"), Decimal("33000"), "year")
+    assert j["description"].startswith("Support adults in Leeds.") and "- Days" in j["description"]
+    gone = _json.loads(_json.dumps(REED_API))
+    gone["result"]["jobDetails"]["isLive"] = False
+    assert reed.parse_api(_json.dumps(gone), url, NOW)["status"] == "removed"
+    assert reed.parse_api('{"message":"no Route matched"}', url, NOW)["status"] == "unknown"
+    assert reed.parse_api("<html>", url, NOW)["status"] == "unknown"
+
+
+def test_reed_shown_location():
+    assert reed._shown_location({"locationName": "Brighton", "countyName": "East Sussex"}) == "Brighton, East Sussex"
+    assert reed._shown_location({"locationName": "West London", "countyName": "London"}) == "West London"
+    assert reed._shown_location({"locationName": "Bedfordshire", "countyName": "Bedfordshire"}) == "Bedfordshire"
+    assert reed._shown_location({"locationName": None, "countyName": "Essex"}) == "Essex"
+    assert reed._shown_location({}) is None

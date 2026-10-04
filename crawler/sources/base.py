@@ -89,14 +89,18 @@ def _public(job: dict) -> dict:
     return {k: v for k, v in job.items() if not k.startswith("_")}
 
 
-def fetch_detail(ctx: Ctx, card: dict, url: str, parse: Callable[[str], dict], *, kind: str = "detail") -> str:
-    """-> stored | removed | blocked | error | unknown | skipped_non_uk | budget"""
+def fetch_detail(ctx: Ctx, card: dict, url: str, parse: Callable[[str], dict], *, kind: str = "detail",
+                 headers: dict | None = None, gone: Callable[[str], bool] | None = None) -> str:
+    """-> stored | removed | blocked | error | unknown | skipped_non_uk | budget. With `gone`, a 404/410 is removal
+    evidence only if its body says the job is gone (an API answering 404 for a changed route is an error)."""
     if not ctx.budget_left():
         return "budget"
-    r = ctx.fetcher.get(url, kind=kind)
+    r = ctx.fetcher.get(url, kind=kind, headers=headers)
     ctx.details_fetched += 1
     ctx.stats["details"] += 1
     jid = job_id(ctx.source, card["source_job_id"])
+    if r.outcome == "not_found" and gone is not None and not gone(r.text):
+        return "error"
     if r.outcome == "not_found":
         if ctx.store.get(jid) is not None and ctx.store.mark_removed(ctx.run_id, jid, ctx.now, f"http_{r.status} on detail page"):
             ctx.stats["removed"] += 1
@@ -207,7 +211,7 @@ def paginate(ctx: Ctx, pages: Callable[[int], str], parse_list: Callable[[str], 
 
 
 def run_details(ctx: Ctx, due: list[tuple[dict, str]], url_for: Callable[[dict], str],
-                parse_for: Callable[[dict], Callable[[str], dict]]) -> None:
+                parse_for: Callable[[dict], Callable[[str], dict]], fetch: Callable[[dict], str] | None = None) -> None:
     cards = list({card["source_job_id"]: card for card, _ in due}.values())
     if not cards:
         return
@@ -218,7 +222,7 @@ def run_details(ctx: Ctx, due: list[tuple[dict, str]], url_for: Callable[[dict],
     def one(card):
         if not ctx.budget_left():
             return "budget"
-        return fetch_detail(ctx, card, url_for(card), parse_for(card))
+        return fetch(card) if fetch else fetch_detail(ctx, card, url_for(card), parse_for(card))
 
     with ThreadPoolExecutor(max_workers=ctx.workers or ctx.s.workers) as pool:
         for res in pool.map(one, cards):

@@ -1,4 +1,5 @@
-"""Reed parsers: list pages via __NEXT_DATA__ searchResults, detail pages via JSON-LD plus metadata list items."""
+"""Reed parsers: list pages via __NEXT_DATA__ searchResults; details from the job JSON the site itself loads
+(api.reed.co.uk anonymous consolidated endpoint, ~5 KB) or, as a fallback, the job page (~113 KB)."""
 from __future__ import annotations
 
 import json
@@ -112,9 +113,40 @@ def _job_details(soup: BeautifulSoup) -> dict | None:
     return jd if isinstance(jd, dict) and jd.get("title") else None
 
 
-def _detail_from_job_details(jd: dict, soup: BeautifulSoup, url: str, now: datetime) -> dict:
+API = "https://api.reed.co.uk/api-bff-jobseeker-jobs/job/consolidated/{}/anonymous/"
+API_QUERY = ("?includeGaTags=false&includeProfileDetails=false&includeSimilarSearches=false&includeSimilarJobs=false"
+             "&includeRecommendedCourses=false&includeHiddenJobs=false&shortlistedJobsCount=0")
+LOGO = "https://resources.reed.co.uk/profileimages/logos/thumbs/{}?w=384&q=75"
+
+
+def api_url(job_id: str) -> str:
+    return API.format(job_id) + API_QUERY
+
+
+def _shown_location(loc: dict) -> str | None:
+    """Town and county as the page header shows them: "Brighton, East Sussex"; the county is left out when the
+    town name already contains it ("West London", "Bedfordshire")."""
+    town, county = clean_text(loc.get("locationName")), clean_text(loc.get("countyName"))
+    if town and county and county.lower() not in town.lower():
+        return f"{town}, {county}"
+    return town or county
+
+
+def parse_api(text: str, url: str, now: datetime) -> dict:
+    """Detail from the consolidated job JSON. -> {"status": "ok", "job"} | {"status": "removed", ...} | unknown"""
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return {"status": "unknown"}
+    jd = ((data or {}).get("result") or {}).get("jobDetails") if isinstance(data, dict) else None
+    if not isinstance(jd, dict) or not jd.get("title"):
+        return {"status": "unknown"}
+    return _detail_from_job_details(jd, None, url, now)
+
+
+def _detail_from_job_details(jd: dict, soup: BeautifulSoup | None, url: str, now: datetime) -> dict:
     if jd.get("isLive") is False or jd.get("isSuspended"):
-        return {"status": "removed", "evidence": "reed page data: job not live"}
+        return {"status": "removed", "evidence": "reed job data: not live"}
     sal = jd.get("jobSalary") or {}
     shown = clean_text(sal.get("displaySalary")) or ""
     lo, hi, per = parse_salary(shown)
@@ -125,21 +157,26 @@ def _detail_from_job_details(jd: dict, soup: BeautifulSoup, url: str, now: datet
     hours = jd.get("jobEmploymentHours") or {}
     hours_text = " ".join(t for t, on in (("full-time", hours.get("isFullTime")), ("part-time", hours.get("isPartTime"))) if on)
     owner = jd.get("jobOwner") or {}
-    meta_root = soup.select_one('[data-qa="job-details-header"] [data-qa="job-metadata"], [data-qa="job-metadata"]')
-    loc_node = meta_root.select_one('[data-qa="job-metadata-location"]') if meta_root else None
-    shown_location = clean_text(loc_node.get_text(" ")) if loc_node else None
-    posted_by = soup.select_one('[data-qa="job-posted-by"]')
-    poster = clean_text(posted_by.get_text(" ")).partition(" by ")[2] if posted_by else None
-    logo_node = soup.select_one('[data-qa="company-logo-image"] img, img[data-qa="company-logo-image"]')
-    logo = (logo_node.get("src") or logo_node.get("data-src")) if logo_node else None
+    if soup is not None:
+        meta_root = soup.select_one('[data-qa="job-details-header"] [data-qa="job-metadata"], [data-qa="job-metadata"]')
+        loc_node = meta_root.select_one('[data-qa="job-metadata-location"]') if meta_root else None
+        shown_location = clean_text(loc_node.get_text(" ")) if loc_node else None
+        posted_by = soup.select_one('[data-qa="job-posted-by"]')
+        poster = clean_text(posted_by.get_text(" ")).partition(" by ")[2] if posted_by else None
+        logo_node = soup.select_one('[data-qa="company-logo-image"] img, img[data-qa="company-logo-image"]')
+        logo = (logo_node.get("src") or logo_node.get("data-src")) if logo_node else None
+    else:
+        shown_location = _shown_location(loc)
+        poster = owner.get("ouName")
+        image = owner.get("ouLogoImage")
+        logo = LOGO.format(image) if image else None
     description = html_to_text(jd.get("description") or "")
     job = {
         "source": SOURCE, "source_job_id": str(jd.get("id")), "url": url.split("?")[0],
         "title": clean_text(jd.get("title")),
         "company": clean_text(owner.get("profileName")) or clean_text(poster) or None,
         "company_logo_url": (BASE + logo if logo and logo.startswith("/") else logo) or None,
-        "location": shown_location or clean_text(", ".join(p for p in (loc.get("locationName"), loc.get("countyName")) if p))
-                    or ("Remote" if loc.get("isRemoteJob") else None),
+        "location": shown_location or _shown_location(loc) or ("Remote" if loc.get("isRemoteJob") else None),
         "work_type": normalise_work_type(contract, hours_text),
         "salary_min": lo, "salary_max": hi, "salary_period": per,
         "posted_at": parse_posted_at(jd.get("displayDate"), now) or parse_posted_at(jd.get("createdDate"), now),
