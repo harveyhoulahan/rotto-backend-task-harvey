@@ -231,11 +231,15 @@ class Store:
             cur.executemany("UPDATE jobs SET embedding=%s WHERE id=%s", pairs)
         self.conn.commit()
 
-    def order_queries(self, source: str, queries: list[str]) -> list[str]:
+    def order_queries(self, source: str, queries: list[str], *, now: datetime | None = None,
+                      revisit_hours: float | None = None, hot_min_new: int = 3) -> list[str]:
         """Never-crawled first, then by due time: last run plus a backoff growing with consecutive runs that
-        found nothing new (6h per run, capped at 3 days). Ties keep the given order."""
+        found nothing new (6h per run, capped at 3 days). Ties keep the given order.
+        With revisit_hours, proven queries come first: found at least hot_min_new new jobs last time and were last
+        run more than revisit_hours ago, most productive first. For page-1-only boards, where a revisit is the
+        only way to see a busy search's newest jobs, they beat an untried long tail."""
         with self.conn.cursor() as cur:
-            cur.execute("SELECT query, last_run_at, zero_streak FROM query_state WHERE source=%s", (source,))
+            cur.execute("SELECT query, last_run_at, last_new, zero_streak FROM query_state WHERE source=%s", (source,))
             seen = {r["query"]: r for r in cur.fetchall()}
         epoch = datetime.min.replace(tzinfo=timezone.utc)
         pos = {q: i for i, q in enumerate(queries)}
@@ -245,7 +249,15 @@ class Store:
             if not r or not r["last_run_at"]:
                 return epoch, pos[q]
             return r["last_run_at"] + timedelta(hours=min(6 * r["zero_streak"], 72)), pos[q]
-        return sorted(queries, key=due)
+        ordered = sorted(queries, key=due)
+        if revisit_hours is None or now is None:
+            return ordered
+        cutoff = now - timedelta(hours=revisit_hours)
+        hot = [q for q in queries if (r := seen.get(q)) and r["last_run_at"] and r["last_run_at"] <= cutoff
+               and (r["last_new"] or 0) >= hot_min_new]
+        hot.sort(key=lambda q: (-(seen[q]["last_new"] or 0), pos[q]))
+        hot_set = set(hot)
+        return hot + [q for q in ordered if q not in hot_set]
 
     def has_run(self, source: str, query: str) -> bool:
         with self.conn.cursor() as cur:

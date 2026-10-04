@@ -13,6 +13,8 @@ from .base import Ctx, reconcile_cards, store_full
 from .queries import CITIES, KEYWORDS, UK_TOWNS
 
 BATCH = int(os.getenv("INDEED_DESC_BATCH", "15"))
+REVISIT_HOURS = float(os.getenv("INDEED_REVISIT_HOURS", "2"))
+DESC_BYTES = 35_000
 FROMAGE = os.getenv("INDEED_FROMAGE", "3")
 
 
@@ -32,7 +34,7 @@ def queries() -> list[str]:
 
 
 def crawl(ctx: Ctx) -> None:
-    ordered = ctx.store.order_queries("indeed", queries())
+    ordered = ctx.store.order_queries("indeed", queries(), now=ctx.now, revisit_hours=REVISIT_HOURS)
     due: dict[str, dict] = {}
     expired: list[str] = []
     done = 0
@@ -43,9 +45,14 @@ def crawl(ctx: Ctx) -> None:
         loc, kw = q.split("|", 1)
         return q, ctx.fetcher.get(search_url(loc, kw), kind="list")
 
+    def reserve_needed() -> bool:
+        """Stop searching while there is still budget for the descriptions of the jobs already found."""
+        b = ctx.fetcher.budget
+        return b.max_bytes - b.bytes <= (len(due) // BATCH + 1) * DESC_BYTES + ctx.s.workers * 4 * 130_000
+
     with ThreadPoolExecutor(max_workers=ctx.s.workers) as pool:
         for start in range(0, len(ordered), ctx.s.workers * 4):
-            if not ctx.budget_left():
+            if not ctx.budget_left() or reserve_needed():
                 break
             for q, r in pool.map(search, ordered[start:start + ctx.s.workers * 4]):
                 if r is None:
@@ -62,8 +69,8 @@ def crawl(ctx: Ctx) -> None:
                     new += reason == "new"
                 ctx.store.mark_query("indeed", q, ctx.now, new)
                 done += 1
-            if len(due) >= BATCH * ctx.s.workers:
-                _fetch_descriptions(ctx, due, pool)
+            if len(due) >= BATCH:
+                _fetch_descriptions(ctx, due, pool, full_only=True)
             if done and done % 50 < ctx.s.workers * 4:
                 ctx.log(f"{done} searches, {ctx.stats['cards']} cards, {ctx.stats['details']} descriptions stored")
         _fetch_descriptions(ctx, due, pool)
@@ -75,8 +82,10 @@ def crawl(ctx: Ctx) -> None:
             f"{ctx.stats['removed']} removed, events {ctx.stats['events']}")
 
 
-def _fetch_descriptions(ctx: Ctx, due: dict[str, dict], pool: ThreadPoolExecutor) -> None:
+def _fetch_descriptions(ctx: Ctx, due: dict[str, dict], pool: ThreadPoolExecutor, full_only: bool = False) -> None:
     jks = list(due)
+    if full_only:
+        jks = jks[:len(jks) // BATCH * BATCH]
     chunks = [jks[i:i + BATCH] for i in range(0, len(jks), BATCH)]
 
     def fetch(chunk):

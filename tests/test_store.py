@@ -144,3 +144,12 @@ def test_first_run_shares_follow_measured_priors():
     from crawler.main import PRIOR_YIELDS, auto_shares
     shares = auto_shares(PRIOR_YIELDS, ["reed", "linkedin", "indeed"], 0.10)
     assert shares["reed"] > shares["linkedin"] > shares["indeed"] >= 0.10
+
+
+def test_proven_queries_are_revisited_before_the_untried_long_tail(store):
+    qs = ["hot", "cold", "fresh", "recent_hot"]
+    store.mark_query("indeed", "hot", NOW - timedelta(hours=5), new=9)
+    store.mark_query("indeed", "cold", NOW - timedelta(hours=5), new=1)
+    store.mark_query("indeed", "recent_hot", NOW - timedelta(minutes=30), new=12)
+    assert store.order_queries("indeed", qs)[0] == "fresh"
+    assert store.order_queries("indeed", qs, now=NOW, revisit_hours=2) == ["hot", "fresh", "cold", "recent_hot"]
