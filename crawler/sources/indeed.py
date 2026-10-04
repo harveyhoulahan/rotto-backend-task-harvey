@@ -34,8 +34,8 @@ def queries() -> list[str]:
     towns = [f"{t}|" for t in UK_TOWNS]
     big = [f"{c}|{kw}" for kw in KEYWORDS if kw for c in CITIES[:40]]
     rest = [f"{t}|{kw}" for kw in KEYWORDS if kw for t in UK_TOWNS if t not in CITIES[:40]]
-    rel = lambda qs: [f"{q}|relevance" for q in qs]  # noqa: E731
-    return towns + big + rel(towns) + rel(big) + rest + rel(rest)
+    both = lambda qs: [v for q in qs for v in (q, f"{q}|relevance")]  # noqa: E731
+    return both(towns) + both(big) + both(rest)
 
 
 def crawl(ctx: Ctx) -> None:

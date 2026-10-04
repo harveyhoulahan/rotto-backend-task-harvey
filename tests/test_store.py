@@ -153,3 +153,5 @@ def test_proven_queries_are_revisited_before_the_untried_long_tail(store):
     store.mark_query("indeed", "recent_hot", NOW - timedelta(minutes=30), new=12)
     assert store.order_queries("indeed", qs)[0] == "fresh"
     assert store.order_queries("indeed", qs, now=NOW, revisit_hours=2) == ["hot", "fresh", "cold", "recent_hot"]
+    store.mark_query("indeed", "warm", NOW - timedelta(hours=5), new=5)
+    assert store.order_queries("indeed", qs + ["warm", "fresh2"], now=NOW, revisit_hours=2)[:4] == ["hot", "fresh", "warm", "fresh2"]

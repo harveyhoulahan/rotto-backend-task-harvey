@@ -235,9 +235,9 @@ class Store:
                       revisit_hours: float | None = None, hot_min_new: int = 3) -> list[str]:
         """Never-crawled first, then by due time: last run plus a backoff growing with consecutive runs that
         found nothing new (6h per run, capped at 3 days). Ties keep the given order.
-        With revisit_hours, proven queries come first: found at least hot_min_new new jobs last time and were last
-        run more than revisit_hours ago, most productive first. For page-1-only boards, where a revisit is the
-        only way to see a busy search's newest jobs, they beat an untried long tail."""
+        With revisit_hours, proven queries (at least hot_min_new new jobs last time, last run more than
+        revisit_hours ago, most productive first) alternate with the usual order: on page-1-only boards a revisit
+        is the only way to see a busy search's newest jobs, and untried searches still find new ones."""
         with self.conn.cursor() as cur:
             cur.execute("SELECT query, last_run_at, last_new, zero_streak FROM query_state WHERE source=%s", (source,))
             seen = {r["query"]: r for r in cur.fetchall()}
@@ -257,7 +257,10 @@ class Store:
                and (r["last_new"] or 0) >= hot_min_new]
         hot.sort(key=lambda q: (-(seen[q]["last_new"] or 0), pos[q]))
         hot_set = set(hot)
-        return hot + [q for q in ordered if q not in hot_set]
+        rest = [q for q in ordered if q not in hot_set]
+        mixed = [q for pair in zip(hot, rest) for q in pair]
+        n = min(len(hot), len(rest))
+        return mixed + hot[n:] + rest[n:]
 
     def has_run(self, source: str, query: str) -> bool:
         with self.conn.cursor() as cur:
