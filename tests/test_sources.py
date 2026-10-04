@@ -234,3 +234,38 @@ def test_reed_api_falls_back_to_the_page_and_only_removes_on_a_real_not_found(ct
     assert ctx.store.get("reed:1")["removed_at"] is None
     ctx.fetcher.responses = {RP.api_url("1"): Response(RP.api_url("1"), 404, '"Job not found for Id: 1"', 0, 1, "not_found")}
     assert R.fetch_job(ctx, c) == "removed" and ctx.store.get("reed:1")["removed_at"] is not None
+
+
+def test_transport_error_on_a_sticky_session_retries_on_a_new_ip(monkeypatch):
+    import crawler.http as H
+    from crawler.config import Proxy
+    monkeypatch.setenv("STICKY_REQUESTS_REED", "20")
+    monkeypatch.setattr(H.time, "sleep", lambda s: None)
+    tags = []
+
+    class Resp:
+        status_code, url, text, content = 200, "u", "<html>" + "x" * 500 + "</html>", b""
+        headers = {"content-length": "500"}
+
+    class Sess:
+        curl_options: dict = {}
+
+        def __init__(self, n):
+            self.n = n
+
+        def request(self, method, url, proxies=None, **kw):
+            tags.append(proxies["https"].split("-sessid-")[1].split("@")[0].split(":")[0])
+            if self.n == 0:
+                raise Exception("Failed to perform, curl: (7) CONNECT tunnel failed, response 502")
+            return Resp()
+
+        def close(self):
+            pass
+
+    made = []
+    monkeypatch.setattr(H, "new_session", lambda profile: made.append(1) or Sess(len(made) - 1))
+    f = H.Fetcher(source="reed", proxy=Proxy("http", "p.example", 7777, "u", "pw"), settings=settings(), store=None,
+                  run_id=0, budget=Budget(10**9, 60))
+    f._log = lambda rec: None
+    r = f.get("https://www.reed.co.uk/jobs/x/1")
+    assert r.ok and len(made) == 2 and len(tags) == 2 and tags[0] != tags[1]
