@@ -269,3 +269,19 @@ def test_transport_error_on_a_sticky_session_retries_on_a_new_ip(monkeypatch):
     f._log = lambda rec: None
     r = f.get("https://www.reed.co.uk/jobs/x/1")
     assert r.ok and len(made) == 2 and len(tags) == 2 and tags[0] != tags[1]
+
+
+def test_breaker_pauses_a_refused_board_and_backs_off(monkeypatch):
+    import crawler.http as H
+    clock = [1000.0]
+    monkeypatch.setattr(H.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(H.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    b = H.Breaker(window=10, threshold=0.5, pause_s=90)
+    assert [b.record(i % 2 == 0) for i in range(9)] == [0.0] * 9
+    assert b.record(False) == 90
+    b.wait(threading.Event(), Budget(10**9, 10**9))
+    assert clock[0] >= 1090
+    assert [b.record(True) for _ in range(10)][-1] == 180
+    for _ in range(10):
+        b.record(False)
+    assert b.pause == 90

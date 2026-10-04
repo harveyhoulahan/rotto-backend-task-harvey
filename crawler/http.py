@@ -8,6 +8,7 @@ import re
 import string
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -99,6 +100,39 @@ class Budget:
         return None
 
 
+class Breaker:
+    """Pauses a board when its exit IPs are being refused wholesale: if at least half of the last `window` attempts
+    were blocked, no request is sent for `pause_s`, doubling (to 10 min) while blocks continue. Retrying into a
+    flagged pool only adds blocks; measured on Indeed, 93% of fresh IPs were challenged for a few minutes, then 0%."""
+
+    def __init__(self, window: int, threshold: float, pause_s: float, max_pause_s: float = 600.0):
+        self.window, self.threshold, self.base, self.max = window, threshold, pause_s, max_pause_s
+        self.recent: deque[bool] = deque(maxlen=window)
+        self.pause = pause_s
+        self.open_until = 0.0
+        self._lock = threading.Lock()
+
+    def record(self, blocked: bool) -> float:
+        """-> seconds of pause just started (0 if none)."""
+        with self._lock:
+            self.recent.append(blocked)
+            if not blocked and len(self.recent) == self.window and not any(self.recent):
+                self.pause = self.base
+            if len(self.recent) < self.window or sum(self.recent) < self.threshold * self.window:
+                return 0.0
+            if time.monotonic() < self.open_until:
+                return 0.0
+            started = self.pause
+            self.open_until = time.monotonic() + started
+            self.pause = min(self.pause * 2, self.max)
+            self.recent.clear()
+            return started
+
+    def wait(self, stop: threading.Event, budget: Budget) -> None:
+        while not stop.is_set() and not budget.exhausted() and (left := self.open_until - time.monotonic()) > 0:
+            time.sleep(min(5.0, left))
+
+
 class Fetcher:
     def __init__(self, *, source: str, proxy: Proxy | None, settings: Settings, store, run_id: int,
                  budget: Budget, log_path: str | None = None):
@@ -110,6 +144,8 @@ class Fetcher:
         per_source = os.getenv(f"IMPERSONATE_PROFILES_{source.upper()}", "")
         self.profiles = [p.strip() for p in per_source.split(",") if p.strip()] or PROFILES
         self.sticky_n = int(os.getenv(f"STICKY_REQUESTS_{source.upper()}", "0"))
+        self.breaker = Breaker(int(os.getenv("BREAKER_WINDOW", "30")), float(os.getenv("BREAKER_THRESHOLD", "0.5")),
+                               float(os.getenv("BREAKER_PAUSE_S", "90")))
 
     def _thread_session(self):
         """For sticky_n > 0: one proxy session (same IP, cookies) per worker for up to sticky_n requests."""
@@ -179,6 +215,7 @@ class Fetcher:
             hdrs.update(headers)
         last: Response | None = None
         for attempt in range(1, self.s.max_attempts + 1):
+            self.breaker.wait(self.stop, self.budget)
             if self.stop.is_set() or self.budget.exhausted():
                 return last or Response(url, None, "", 0, 0, "error", error="budget_exhausted")
             self._pace()
@@ -223,6 +260,10 @@ class Fetcher:
                        "bytes": nbytes, "latency_ms": latency, "outcome": outcome, "block_reason": reason,
                        "error": err})
             last = Response(url, status, text, nbytes, latency, outcome, reason, err, final_url, hdr)
+            paused = self.breaker.record(outcome == "blocked")
+            if paused:
+                print(f"[{self.source}] {datetime.now().strftime('%H:%M:%S')} most recent requests blocked: "
+                      f"pausing {paused:.0f}s", flush=True)
             if outcome in ("ok", "not_found", "empty"):
                 return last
             if attempt == self.s.max_attempts:
