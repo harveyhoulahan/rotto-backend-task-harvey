@@ -10,6 +10,7 @@ import argparse
 import os
 import sys
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from crawler.config import load_proxy, settings  # noqa: E402
@@ -29,6 +30,35 @@ def norm(v):
         return float(s)
     except ValueError:
         return s
+
+
+def indeed_live(f: Fetcher, r: dict, now: datetime) -> dict:
+    """Indeed job pages are login-gated for scripts, so find the job's card again with a search for its title (then
+    title and company, then title anywhere) and combine it with its description exactly as the crawler does."""
+    tries = [(r["title"], r.get("location") or ""), (f"{r['title']} {r.get('company') or ''}", r.get("location") or ""),
+             (r["title"], "")]
+    card = None
+    for q, loc in tries:
+        resp = f.get(f"{indeed.BASE}/jobs?" + urlencode({"q": q, "l": loc}), kind="audit")
+        if resp.ok:
+            card = next((c for c in indeed.parse_search(resp.text, now) if c["source_job_id"] == r["source_job_id"]), None)
+        if card:
+            break
+    if card is None:
+        return {"status": "unknown"}
+    if card.get("_expired"):
+        return {"status": "removed"}
+    resp = f.get(descs_url([r["source_job_id"]]), kind="audit")
+    desc = (indeed.parse_jobdescs(resp.text) if resp.ok else {}).get(r["source_job_id"])
+    if not desc:
+        return {"status": "unknown"}
+    job = {k: v for k, v in card.items() if not k.startswith("_")} | {"description": desc}
+    footer = indeed.footer_fields(desc)
+    if job.get("work_type") is None and footer.get("work_type"):
+        job["work_type"] = footer["work_type"]
+    if job.get("salary_min") is None and job.get("salary_max") is None and "salary_min" in footer:
+        job.update(salary_min=footer["salary_min"], salary_max=footer["salary_max"], salary_period=footer["salary_period"])
+    return {"status": "ok", "job": job}
 
 
 def main() -> int:
@@ -59,16 +89,16 @@ def main() -> int:
                 resp = f.get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{r['source_job_id']}", kind="audit")
                 parsed = linkedin.parse_posting(resp.text, r["source_job_id"], now) if resp.ok else {"status": "removed" if resp.outcome == "not_found" else "unknown"}
             else:
-                resp = f.get(descs_url([r["source_job_id"]]), kind="audit")
-                d = indeed.parse_jobdescs(resp.text) if resp.ok else {}
-                parsed = {"status": "ok", "job": {"description": d[r["source_job_id"]]}} if d.get(r["source_job_id"]) else {"status": "unknown"}
+                resp = None
+                parsed = indeed_live(f, r, now)
             if parsed["status"] == "removed":
                 removed += 1
                 print(f"{r['id']}: now removed on the board")
                 continue
             if parsed["status"] != "ok":
                 unknown += 1
-                print(f"{r['id']}: could not verify ({resp.outcome} {resp.block_reason or resp.error or ''})")
+                why = f"{resp.outcome} {resp.block_reason or resp.error or ''}" if resp else "card not found by search"
+                print(f"{r['id']}: could not verify ({why})")
                 continue
             diffs = {k: (norm(r.get(k)), norm(parsed["job"].get(k))) for k in FIELDS
                      if k in parsed["job"] and norm(r.get(k)) != norm(parsed["job"].get(k))}

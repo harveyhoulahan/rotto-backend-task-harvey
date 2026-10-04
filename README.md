@@ -59,7 +59,7 @@ Each run rewrites `output/jobs.jsonl` (every row, removed included) and `output/
 |---|---|
 | Block rate | 3 of 54,798 attempts in the last three runs; 5 URLs lost after retries |
 | New jobs per GB | about 90k (Reed ~150k, LinkedIn ~37k, Indeed ~22k) |
-| Field accuracy | 163 of 164 sampled rows match the live page field by field (`make audit`) |
+| Field accuracy | 195 of 196 sampled rows match the live board field by field (`make audit`; Indeed via its search cards) |
 | Dedupe, cross-board | same employer: precision 1.00, recall 0.98; different names: 0.89 / ~1.0 |
 | Dedupe, random links | 82.5% strict, 93% lenient |
 
