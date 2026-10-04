@@ -1,0 +1,403 @@
+{
+  "version": 1,
+  "description": "Edge cases in Rotto's fixture format: failed details, incomplete traversals, absence vs confirmed removal, reappearance, detail-only edits, a second board.",
+  "runs": [
+    {
+      "name": "first_sight",
+      "observed_at": "2026-10-02T09:00:00Z",
+      "source": "reed",
+      "scope": "edge",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "1",
+        "2",
+        "3"
+      ],
+      "details": [
+        {
+          "source": "reed",
+          "source_job_id": "1",
+          "url": "https://example.invalid/reed/1",
+          "title": "Support Worker 1",
+          "company": "Fixture Care Ltd",
+          "company_logo_url": null,
+          "location": "Leeds, England",
+          "work_type": "full time",
+          "salary_min": 24000,
+          "salary_max": 27000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T07:00:00Z",
+          "description": "Synthetic support worker vacancy 1 in Leeds. Day shifts, full training given."
+        },
+        {
+          "source": "reed",
+          "source_job_id": "2",
+          "url": "https://example.invalid/reed/2",
+          "title": "Support Worker 2",
+          "company": "Fixture Care Ltd",
+          "company_logo_url": null,
+          "location": "Leeds, England",
+          "work_type": "full time",
+          "salary_min": 24000,
+          "salary_max": 27000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T07:00:00Z",
+          "description": "Synthetic support worker vacancy 2 in Leeds. Day shifts, full training given."
+        }
+      ],
+      "failed_detail_source_job_ids": [
+        "3"
+      ],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_new": 2,
+          "jobs_changed": 0,
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:1": {
+            "first_seen_at": "2026-10-02T09:00:00Z",
+            "last_seen_at": "2026-10-02T09:00:00Z",
+            "removed_at": null,
+            "content_hash_equals_run": null
+          },
+          "reed:2": {
+            "first_seen_at": "2026-10-02T09:00:00Z",
+            "content_hash_equals_run": null
+          }
+        }
+      }
+    },
+    {
+      "name": "failed_detail_keeps_old_content",
+      "observed_at": "2026-10-02T10:00:00Z",
+      "source": "reed",
+      "scope": "edge",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "1",
+        "2",
+        "3"
+      ],
+      "details": [
+        {
+          "source": "reed",
+          "source_job_id": "3",
+          "url": "https://example.invalid/reed/3",
+          "title": "Support Worker 3",
+          "company": "Fixture Care Ltd",
+          "company_logo_url": null,
+          "location": "Leeds, England",
+          "work_type": "full time",
+          "salary_min": 24000,
+          "salary_max": 27000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T07:00:00Z",
+          "description": "Synthetic support worker vacancy 3 in Leeds. Day shifts, full training given."
+        }
+      ],
+      "failed_detail_source_job_ids": [
+        "1"
+      ],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_new": 1,
+          "jobs_changed": 0,
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:1": {
+            "last_seen_at": "2026-10-02T10:00:00Z",
+            "title": "Support Worker 1",
+            "content_hash_equals_run": "first_sight"
+          },
+          "reed:2": {
+            "last_seen_at": "2026-10-02T10:00:00Z",
+            "content_hash_equals_run": "first_sight"
+          },
+          "reed:3": {
+            "first_seen_at": "2026-10-02T10:00:00Z",
+            "last_seen_at": "2026-10-02T10:00:00Z",
+            "content_hash_equals_run": null
+          }
+        }
+      }
+    },
+    {
+      "name": "cut_short_removes_nothing",
+      "observed_at": "2026-10-02T11:00:00Z",
+      "source": "reed",
+      "scope": "edge",
+      "discovery_complete": false,
+      "discovered_source_job_ids": [
+        "1"
+      ],
+      "details": [],
+      "failed_detail_source_job_ids": [],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_new": 0,
+          "jobs_changed": 0,
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:1": {
+            "last_seen_at": "2026-10-02T11:00:00Z",
+            "removed_at": null
+          },
+          "reed:2": {
+            "last_seen_at": "2026-10-02T10:00:00Z",
+            "removed_at": null
+          },
+          "reed:3": {
+            "last_seen_at": "2026-10-02T10:00:00Z",
+            "removed_at": null
+          }
+        }
+      }
+    },
+    {
+      "name": "complete_traversal_absence_is_not_removal",
+      "observed_at": "2026-10-02T12:00:00Z",
+      "source": "reed",
+      "scope": "edge",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "1"
+      ],
+      "details": [],
+      "failed_detail_source_job_ids": [],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:1": {
+            "removed_at": null
+          },
+          "reed:2": {
+            "removed_at": null
+          },
+          "reed:3": {
+            "removed_at": null
+          }
+        }
+      }
+    },
+    {
+      "name": "confirmed_removal",
+      "observed_at": "2026-10-02T13:00:00Z",
+      "source": "reed",
+      "scope": "edge",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "1"
+      ],
+      "details": [],
+      "failed_detail_source_job_ids": [
+        "2"
+      ],
+      "confirmed_removed_source_job_ids": [
+        "2",
+        "3",
+        "999"
+      ],
+      "expected": {
+        "report": {
+          "jobs_new": 0,
+          "jobs_removed": 2
+        },
+        "rows": {
+          "reed:1": {
+            "removed_at": null
+          },
+          "reed:2": {
+            "removed_at": "2026-10-02T13:00:00Z",
+            "last_seen_at": "2026-10-02T10:00:00Z",
+            "first_seen_at": "2026-10-02T09:00:00Z"
+          },
+          "reed:3": {
+            "removed_at": "2026-10-02T13:00:00Z",
+            "content_hash_equals_run": "failed_detail_keeps_old_content"
+          }
+        }
+      }
+    },
+    {
+      "name": "reappearance_by_sighting_and_by_detail",
+      "observed_at": "2026-10-02T14:00:00Z",
+      "source": "reed",
+      "scope": "edge",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "1",
+        "2",
+        "3"
+      ],
+      "details": [
+        {
+          "source": "reed",
+          "source_job_id": "3",
+          "url": "https://example.invalid/reed/3",
+          "title": "Support Worker 3",
+          "company": "Fixture Care Ltd",
+          "company_logo_url": null,
+          "location": "Leeds, England",
+          "work_type": "full time",
+          "salary_min": 26000,
+          "salary_max": 29000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T07:00:00Z",
+          "description": "Synthetic support worker vacancy 3 in Leeds. Day shifts, full training given."
+        }
+      ],
+      "failed_detail_source_job_ids": [],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_new": 0,
+          "jobs_changed": 1,
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:1": {
+            "last_seen_at": "2026-10-02T14:00:00Z"
+          },
+          "reed:2": {
+            "removed_at": null,
+            "first_seen_at": "2026-10-02T09:00:00Z",
+            "last_seen_at": "2026-10-02T14:00:00Z",
+            "content_hash_equals_run": "first_sight"
+          },
+          "reed:3": {
+            "removed_at": null,
+            "first_seen_at": "2026-10-02T10:00:00Z",
+            "salary_min": 26000,
+            "salary_max": 29000,
+            "content_hash_equals_run": null
+          }
+        }
+      }
+    },
+    {
+      "name": "description_only_edit",
+      "observed_at": "2026-10-02T15:00:00Z",
+      "source": "reed",
+      "scope": "edge",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "1",
+        "2",
+        "3"
+      ],
+      "details": [
+        {
+          "source": "reed",
+          "source_job_id": "2",
+          "url": "https://example.invalid/reed/2",
+          "title": "Support Worker 2",
+          "company": "Fixture Care Ltd",
+          "company_logo_url": null,
+          "location": "Leeds, England",
+          "work_type": "full time",
+          "salary_min": 24000,
+          "salary_max": 27000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T07:00:00Z",
+          "description": "Synthetic support worker vacancy 2 in Leeds. Night shifts now, full training given."
+        }
+      ],
+      "failed_detail_source_job_ids": [],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_changed": 1,
+          "jobs_new": 0
+        },
+        "rows": {
+          "reed:1": {
+            "content_hash_equals_run": "first_sight"
+          },
+          "reed:2": {
+            "title": "Support Worker 2",
+            "content_hash_equals_run": null
+          },
+          "reed:3": {
+            "content_hash_equals_run": "reappearance_by_sighting_and_by_detail"
+          }
+        }
+      }
+    },
+    {
+      "name": "other_board_and_detail_without_discovery",
+      "observed_at": "2026-10-02T16:00:00Z",
+      "source": "linkedin",
+      "scope": "edge",
+      "discovery_complete": false,
+      "discovered_source_job_ids": [
+        "4400000001"
+      ],
+      "details": [
+        {
+          "source": "linkedin",
+          "source_job_id": "4400000001",
+          "url": "https://example.invalid/linkedin/4400000001",
+          "title": "Support Worker 4400000001",
+          "company": "Fixture Care Ltd",
+          "company_logo_url": null,
+          "location": "Leeds, England, United Kingdom",
+          "work_type": "full time",
+          "salary_min": 24000,
+          "salary_max": 27000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T07:00:00Z",
+          "description": "Synthetic support worker vacancy 4400000001 in Leeds. Day shifts, full training given."
+        },
+        {
+          "source": "linkedin",
+          "source_job_id": "4400000002",
+          "url": "https://example.invalid/linkedin/4400000002",
+          "title": "Care Coordinator",
+          "company": null,
+          "company_logo_url": null,
+          "location": "Leeds, England",
+          "work_type": "full time",
+          "salary_min": null,
+          "salary_max": null,
+          "salary_period": null,
+          "posted_at": "2026-10-01T07:00:00Z",
+          "description": "Synthetic support worker vacancy 4400000002 in Leeds. Day shifts, full training given."
+        }
+      ],
+      "failed_detail_source_job_ids": [],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_new": 2,
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:1": {
+            "last_seen_at": "2026-10-02T15:00:00Z"
+          },
+          "reed:2": {},
+          "reed:3": {},
+          "linkedin:4400000001": {
+            "first_seen_at": "2026-10-02T16:00:00Z",
+            "removed_at": null
+          },
+          "linkedin:4400000002": {
+            "company": null,
+            "salary_min": null,
+            "salary_period": null,
+            "content_hash_equals_run": null
+          }
+        }
+      }
+    }
+  ]
+}

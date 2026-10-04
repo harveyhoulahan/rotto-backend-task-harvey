@@ -11,7 +11,6 @@ relink: up
 # The grader path: `docker compose up -d` starts Postgres; `make crawl` runs one incremental
 # crawl inside the crawler image (no local Python needed). Proxy credentials come from the
 # PROXY_* variables in the caller's environment (or a .env file) and are passed through.
-FIXTURE_PATH ?= tests/fixtures/lifecycle.json
 INTERVAL ?= 1800
 
 up:
@@ -26,8 +25,12 @@ crawl: up
 # Offline lifecycle test on an empty test database. Any fixture in the same format:
 #   FIXTURE_PATH=/path/to/file.json make test
 test: up
+ifdef FIXTURE_PATH
 	docker compose run --rm -v "$(abspath $(FIXTURE_PATH))":/fixture.json:ro \
 		-e FIXTURE_PATH=/fixture.json crawler python -m crawler.lifecycle
+else
+	docker compose run --rm crawler python -m crawler.lifecycle
+endif
 
 # Keep crawling forever (operations convenience, not part of the grading contract).
 loop:
@@ -47,4 +50,4 @@ crawl-local:
 	.venv/bin/python -m crawler.main
 
 test-local:
-	FIXTURE_PATH=$(FIXTURE_PATH) .venv/bin/python -m crawler.lifecycle
+	.venv/bin/python -m crawler.lifecycle

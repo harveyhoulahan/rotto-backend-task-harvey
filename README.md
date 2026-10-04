@@ -5,7 +5,7 @@ UK job crawler for Indeed, LinkedIn and Reed. Python, Postgres, incremental, evi
 ```bash
 docker compose up -d                       # Postgres
 make crawl                                 # one incremental run (default 60 min / 800 MB)
-make test                                  # lifecycle fixture, no network
+make test                                  # every fixture in tests/fixtures, each run applied twice, no network
 FIXTURE_PATH=/path/to/file.json make test
 ```
 

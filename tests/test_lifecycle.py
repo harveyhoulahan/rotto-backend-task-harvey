@@ -1,11 +1,12 @@
-"""Fixture runner edge cases a private fixture could contain (skipped when no Postgres is reachable)."""
+"""Fixture runner in Rotto's format: committed fixtures pass and the checker catches what it should."""
+import copy
+import glob
 import json
 
 import psycopg
 import pytest
 
 from crawler.config import settings
-from crawler.db import Store
 from crawler.lifecycle import run_fixture
 from crawler.lifecycle import test_dsn as resolve_test_dsn
 
@@ -21,54 +22,25 @@ def _available() -> bool:
 
 
 pytestmark = pytest.mark.skipif(not _available(), reason="test database not reachable")
-
-JOB = {"source": "reed", "source_job_id": "1", "url": "https://www.reed.co.uk/jobs/nurse/1", "title": "Nurse",
-       "company": "Trust", "location": "Leeds", "salary_min": 30000, "salary_max": 35000, "salary_period": "year",
-       "description": "Band 5 nurse."}
+PUBLIC = "tests/fixtures/lifecycle.json"
 
 
-def run(tmp_path, runs):
-    p = tmp_path / "f.json"
-    p.write_text(json.dumps({"runs": runs}))
+@pytest.mark.parametrize("path", sorted(glob.glob("tests/fixtures/*.json")))
+def test_committed_fixtures_pass(path):
+    assert run_fixture(path, DSN, verbose=False) == 0
+
+
+def _variant(tmp_path, change):
+    fx = copy.deepcopy(json.load(open(PUBLIC)))
+    change(fx["runs"])
+    p = tmp_path / "variant.json"
+    p.write_text(json.dumps(fx))
     return run_fixture(str(p), DSN, verbose=False)
 
 
-def row():
-    s = Store(DSN)
-    try:
-        return s.get("reed:1")
-    finally:
-        s.close()
-
-
-def test_bare_id_sighting_keeps_fields(tmp_path):
-    assert run(tmp_path, [
-        {"now": "2026-10-01T08:00:00Z", "observed": [JOB]},
-        {"now": "2026-10-02T08:00:00Z", "observed": [{"id": "reed:1"}],
-         "expect": {"report": {"jobs_new": 0, "jobs_changed": 0},
-                    "jobs": [{"id": "reed:1", "title": "Nurse", "url": JOB["url"], "last_seen_at": "$now"}]}},
-    ]) == 0
-
-
-def test_list_only_salary_edit_counts_as_changed(tmp_path):
-    edit = {k: v for k, v in JOB.items() if k != "description"} | {"salary_max": 38000}
-    assert run(tmp_path, [
-        {"now": "2026-10-01T08:00:00Z", "observed": [JOB]},
-        {"now": "2026-10-02T08:00:00Z", "observed": [edit],
-         "expect": {"report": {"jobs_changed": 1}, "jobs": [{"id": "reed:1", "salary_max": 38000, "description": "Band 5 nurse."}]}},
-    ]) == 0
-
-
-def test_fetch_results_in_observations(tmp_path):
-    assert run(tmp_path, [
-        {"now": "2026-10-01T08:00:00Z", "observed": [JOB]},
-        {"now": "2026-10-02T08:00:00Z", "observed": [{"id": "reed:1", "status": 403}],
-         "expect": {"report": {"jobs_removed": 0, "jobs_changed": 0}, "jobs": [{"id": "reed:1", "removed_at": None}]}},
-        {"now": "2026-10-03T08:00:00Z", "observed": [{"id": "reed:1", "status": 410}],
-         "expect": {"report": {"jobs_removed": 1}, "jobs": [{"id": "reed:1", "removed_at": "$now"}], "live_jobs": 0}},
-        {"now": "2026-10-04T08:00:00Z", "removed": ["reed:1"], "expect": {"report": {"jobs_removed": 0}}},
-        {"now": "2026-10-05T08:00:00Z", "interrupted": True, "observed": [JOB],
-         "expect": {"report": {"jobs_new": 0}, "jobs": [{"id": "reed:1", "removed_at": None,
-                                                         "first_seen_at": "2026-10-01T08:00:00Z"}]}},
-    ]) == 0
-    assert row()["title"] == "Nurse"
+def test_checker_catches_wrong_counts_rows_and_hashes(tmp_path):
+    assert _variant(tmp_path, lambda r: r[1]["expected"]["report"].update(jobs_new=2)) == 1
+    assert _variant(tmp_path, lambda r: r[0]["expected"]["rows"].pop("reed:102")) == 1
+    assert _variant(tmp_path, lambda r: r[2]["expected"]["rows"]["reed:101"].update(content_hash_equals_run="initial")) == 1
+    assert _variant(tmp_path, lambda r: r[1]["expected"]["rows"]["reed:103"].update(content_hash_equals_run="initial")) == 1
+    assert _variant(tmp_path, lambda r: r[0]["expected"]["rows"].update({"reed:999": {}})) == 1

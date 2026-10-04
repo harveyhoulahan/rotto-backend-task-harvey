@@ -1,134 +1,201 @@
 {
-  "description": "Sample lifecycle fixture: new, unchanged, changed, removed with evidence, reappeared, cut-short run, cross-board duplicate. Replace with Rotto's public fixture when received (same loader).",
+  "version": 1,
+  "description": "Synthetic normalized observations for reconciliation only; URLs are not crawl targets. This is a sample showing the format: we grade with additional private fixtures in the same format.",
+  "rules": [
+    "Replay the runs in order against an empty, isolated test database, through the same reconciliation and persistence code your live crawler uses. Never fetch these URLs. Use observed_at as the clock and {source}:{source_job_id} as the row id.",
+    "discovered_source_job_ids are listings seen live in this run, details holds only the detail pages fetched successfully, failed_detail_source_job_ids are detail fetches that failed, and discovery_complete says whether this run's traversal finished. Only confirmed_removed_source_job_ids is evidence that a job was removed.",
+    "After the first application of each run, expected.report gives the counts and expected.rows lists exactly the rows that must exist, with field assertions. content_hash_equals_run names an earlier run whose hash the row must still match; null means new content. Then apply the same run a second time: nothing may change and every count must be zero.",
+    "Canonical ids and hash algorithms are your choice. Do not hard-code anything from this file: private variants change the ids, content and timestamps."
+  ],
   "runs": [
     {
-      "name": "run 1: first sight of three listings, two of them the same job on two boards",
-      "now": "2026-10-01T08:00:00Z",
-      "observed": [
-        {"source": "reed", "source_job_id": "101", "url": "https://www.reed.co.uk/jobs/senior-python-developer/101",
-         "title": "Senior Python Developer", "company": "Acme Analytics Ltd", "location": "Manchester, Lancashire",
-         "work_type": "full time", "salary_min": 60000, "salary_max": 70000, "salary_period": "year",
-         "posted_at": "2026-09-29T00:00:00Z", "company_logo_url": null,
-         "description": "Acme Analytics is hiring a Senior Python Developer to join our data platform team in Manchester. You will design and build pipelines in Python and SQL on AWS, own services end to end, mentor two engineers and work with product on roadmap. Requirements: five years Python, Postgres, Docker, CI, strong communication. Hybrid, three days in the office. Salary 60,000 to 70,000 plus bonus and pension."},
-        {"source": "linkedin", "source_job_id": "4400000001", "url": "https://www.linkedin.com/jobs/view/4400000001/",
-         "title": "Senior Python Developer", "company": "Acme Analytics", "location": "Manchester, England, United Kingdom",
-         "work_type": "full time", "salary_min": null, "salary_max": null, "salary_period": null,
-         "posted_at": "2026-09-29T00:00:00Z", "company_logo_url": "https://media.licdn.com/dms/image/acme.png",
-         "description": "Acme Analytics is hiring a Senior Python Developer to join our data platform team in Manchester. You will design and build pipelines in Python and SQL on AWS, own services end to end, mentor two engineers and work with product on roadmap. Requirements: five years Python, Postgres, Docker, CI, strong communication. Hybrid, three days in the office. Salary 60,000 to 70,000 plus bonus and pension."},
-        {"source": "indeed", "source_job_id": "a1b2c3d4e5f60718", "url": "https://uk.indeed.com/viewjob?jk=a1b2c3d4e5f60718",
-         "title": "Warehouse Operative", "company": "Northern Logistics", "location": "Leeds LS9",
-         "work_type": "temporary", "salary_min": 12.5, "salary_max": 12.5, "salary_period": "hour",
-         "posted_at": "2026-09-30T00:00:00Z", "company_logo_url": null,
-         "description": "Temporary warehouse operative needed in Leeds for the peak season. Picking, packing and loading. Shifts Monday to Friday 6am to 2pm. Pay 12.50 per hour, weekly pay. Immediate start. No experience needed, full training given."}
+      "name": "initial",
+      "observed_at": "2026-10-01T09:00:00Z",
+      "source": "reed",
+      "scope": "fixture-uk",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "101",
+        "102"
       ],
-      "expect": {
-        "report": {"jobs_new": 3, "jobs_changed": 0, "jobs_removed": 0, "duplicates_linked": 1},
-        "jobs": [
-          {"id": "reed:101", "first_seen_at": "$now", "last_seen_at": "$now", "removed_at": null, "canonical_job_id": "*"},
-          {"id": "linkedin:4400000001", "removed_at": null},
-          {"id": "indeed:a1b2c3d4e5f60718", "canonical_job_id": "indeed:a1b2c3d4e5f60718", "salary_period": "hour"}
-        ],
-        "total_jobs": 3,
-        "live_jobs": 3
+      "details": [
+        {
+          "source": "reed",
+          "source_job_id": "101",
+          "url": "https://www.reed.co.uk/jobs/fixture/101",
+          "title": "Backend Engineer 101",
+          "company": "Fixture Engineering Ltd",
+          "company_logo_url": null,
+          "location": "Manchester, England",
+          "work_type": "full time",
+          "salary_min": 60000,
+          "salary_max": 80000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T08:00:00Z",
+          "description": "Synthetic UK backend engineering vacancy 101. Build Python services and PostgreSQL data pipelines."
+        },
+        {
+          "source": "reed",
+          "source_job_id": "102",
+          "url": "https://www.reed.co.uk/jobs/fixture/102",
+          "title": "Backend Engineer 102",
+          "company": "Fixture Engineering Ltd",
+          "company_logo_url": null,
+          "location": "Manchester, England",
+          "work_type": "full time",
+          "salary_min": 60000,
+          "salary_max": 80000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T08:00:00Z",
+          "description": "Synthetic UK backend engineering vacancy 102. Build Python services and PostgreSQL data pipelines."
+        }
+      ],
+      "failed_detail_source_job_ids": [],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_new": 2,
+          "jobs_changed": 0,
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:101": {
+            "first_seen_at": "2026-10-01T09:00:00Z",
+            "last_seen_at": "2026-10-01T09:00:00Z",
+            "removed_at": null,
+            "title": "Backend Engineer 101",
+            "content_hash_equals_run": null
+          },
+          "reed:102": {
+            "first_seen_at": "2026-10-01T09:00:00Z",
+            "last_seen_at": "2026-10-01T09:00:00Z",
+            "removed_at": null,
+            "title": "Backend Engineer 102",
+            "content_hash_equals_run": null
+          }
+        }
       }
     },
     {
-      "name": "run 2: reed listing seen again unchanged (list page only); linkedin salary edited; indeed removed with evidence",
-      "now": "2026-10-02T08:00:00Z",
-      "observed": [
-        {"source": "reed", "source_job_id": "101", "url": "https://www.reed.co.uk/jobs/senior-python-developer/101",
-         "title": "Senior Python Developer", "company": "Acme Analytics Ltd", "location": "Manchester, Lancashire",
-         "work_type": "full time", "salary_min": 60000, "salary_max": 70000, "salary_period": "year",
-         "posted_at": "2026-09-29T00:00:00Z"},
-        {"source": "linkedin", "source_job_id": "4400000001", "url": "https://www.linkedin.com/jobs/view/4400000001/",
-         "title": "Senior Python Developer", "company": "Acme Analytics", "location": "Manchester, England, United Kingdom",
-         "work_type": "full time", "salary_min": 65000, "salary_max": 75000, "salary_period": "year",
-         "posted_at": "2026-09-29T00:00:00Z", "company_logo_url": "https://media.licdn.com/dms/image/acme.png",
-         "description": "Acme Analytics is hiring a Senior Python Developer to join our data platform team in Manchester. You will design and build pipelines in Python and SQL on AWS, own services end to end, mentor two engineers and work with product on roadmap. Requirements: five years Python, Postgres, Docker, CI, strong communication. Hybrid, three days in the office. Salary 65,000 to 75,000 plus bonus and pension."}
+      "name": "unchanged_and_new",
+      "observed_at": "2026-10-01T10:00:00Z",
+      "source": "reed",
+      "scope": "fixture-uk",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "101",
+        "102",
+        "103"
       ],
-      "removed": [
-        {"id": "indeed:a1b2c3d4e5f60718", "evidence": "detail page says this job has expired"}
+      "details": [
+        {
+          "source": "reed",
+          "source_job_id": "103",
+          "url": "https://www.reed.co.uk/jobs/fixture/103",
+          "title": "Backend Engineer 103",
+          "company": "Fixture Engineering Ltd",
+          "company_logo_url": null,
+          "location": "Manchester, England",
+          "work_type": "full time",
+          "salary_min": 60000,
+          "salary_max": 80000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T08:00:00Z",
+          "description": "Synthetic UK backend engineering vacancy 103. Build Python services and PostgreSQL data pipelines."
+        }
       ],
-      "expect": {
-        "report": {"jobs_new": 0, "jobs_changed": 1, "jobs_removed": 1},
-        "jobs": [
-          {"id": "reed:101", "first_seen_at": "2026-10-01T08:00:00Z", "last_seen_at": "$now", "removed_at": null},
-          {"id": "linkedin:4400000001", "salary_min": 65000, "salary_max": 75000, "first_seen_at": "2026-10-01T08:00:00Z"},
-          {"id": "indeed:a1b2c3d4e5f60718", "removed_at": "$now", "first_seen_at": "2026-10-01T08:00:00Z"}
-        ],
-        "total_jobs": 3,
-        "live_jobs": 2
+      "failed_detail_source_job_ids": [],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_new": 1,
+          "jobs_changed": 0,
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:101": {
+            "first_seen_at": "2026-10-01T09:00:00Z",
+            "last_seen_at": "2026-10-01T10:00:00Z",
+            "removed_at": null,
+            "title": "Backend Engineer 101",
+            "content_hash_equals_run": "initial"
+          },
+          "reed:102": {
+            "first_seen_at": "2026-10-01T09:00:00Z",
+            "last_seen_at": "2026-10-01T10:00:00Z",
+            "removed_at": null,
+            "title": "Backend Engineer 102",
+            "content_hash_equals_run": "initial"
+          },
+          "reed:103": {
+            "first_seen_at": "2026-10-01T10:00:00Z",
+            "last_seen_at": "2026-10-01T10:00:00Z",
+            "removed_at": null,
+            "title": "Backend Engineer 103",
+            "content_hash_equals_run": null
+          }
+        }
       }
     },
     {
-      "name": "run 3: crawl cut short after one page; nothing may be removed, nothing lost",
-      "now": "2026-10-03T08:00:00Z",
-      "cut_short": true,
-      "observed": [
-        {"source": "reed", "source_job_id": "102", "url": "https://www.reed.co.uk/jobs/registered-nurse/102",
-         "title": "Registered Nurse", "company": "Care Trust", "location": "Bristol, Avon",
-         "work_type": "part time", "salary_min": 32000, "salary_max": 36000, "salary_period": "year",
-         "posted_at": "2026-10-02T00:00:00Z"}
+      "name": "detail_refresh_change",
+      "observed_at": "2026-10-01T11:00:00Z",
+      "source": "reed",
+      "scope": "fixture-uk",
+      "discovery_complete": true,
+      "discovered_source_job_ids": [
+        "101",
+        "102",
+        "103"
       ],
-      "expect": {
-        "report": {"jobs_new": 1, "jobs_changed": 0, "jobs_removed": 0},
-        "jobs": [
-          {"id": "reed:101", "removed_at": null, "last_seen_at": "2026-10-02T08:00:00Z"},
-          {"id": "linkedin:4400000001", "removed_at": null},
-          {"id": "indeed:a1b2c3d4e5f60718", "removed_at": "2026-10-02T08:00:00Z"}
-        ],
-        "total_jobs": 4
-      }
-    },
-    {
-      "name": "run 3b: every page blocked, nothing observed; no row may change or be removed",
-      "now": "2026-10-03T20:00:00Z",
-      "observed": [],
-      "expect": {
-        "report": {"jobs_new": 0, "jobs_changed": 0, "jobs_removed": 0},
-        "jobs": [
-          {"id": "reed:101", "removed_at": null, "last_seen_at": "2026-10-02T08:00:00Z"},
-          {"id": "reed:102", "removed_at": null, "last_seen_at": "2026-10-03T08:00:00Z"}
-        ],
-        "total_jobs": 4,
-        "live_jobs": 3
-      }
-    },
-    {
-      "name": "run 3c: description-only edit discovered on refresh; list fields unchanged",
-      "now": "2026-10-03T22:00:00Z",
-      "observed": [
-        {"source": "reed", "source_job_id": "101", "url": "https://www.reed.co.uk/jobs/senior-python-developer/101",
-         "title": "Senior Python Developer", "company": "Acme Analytics Ltd", "location": "Manchester, Lancashire",
-         "work_type": "full time", "salary_min": 60000, "salary_max": 70000, "salary_period": "year",
-         "posted_at": "2026-09-29T00:00:00Z", "company_logo_url": null,
-         "description": "Acme Analytics is hiring a Senior Python Developer to join our data platform team in Manchester. Updated: now including on-call allowance. You will design and build pipelines in Python and SQL on AWS, own services end to end, mentor two engineers and work with product on roadmap. Requirements: five years Python, Postgres, Docker, CI, strong communication. Hybrid, three days in the office."}
+      "details": [
+        {
+          "source": "reed",
+          "source_job_id": "101",
+          "url": "https://www.reed.co.uk/jobs/fixture/101",
+          "title": "Senior Backend Engineer 101",
+          "company": "Fixture Engineering Ltd",
+          "company_logo_url": null,
+          "location": "Manchester, England",
+          "work_type": "full time",
+          "salary_min": 60000,
+          "salary_max": 80000,
+          "salary_period": "year",
+          "posted_at": "2026-10-01T08:00:00Z",
+          "description": "Synthetic UK backend engineering vacancy 101. Build Python services and PostgreSQL data pipelines."
+        }
       ],
-      "expect": {
-        "report": {"jobs_new": 0, "jobs_changed": 1, "jobs_removed": 0},
-        "jobs": [
-          {"id": "reed:101", "first_seen_at": "2026-10-01T08:00:00Z", "last_seen_at": "$now", "content_hash": "*"}
-        ]
-      }
-    },
-    {
-      "name": "run 4: the removed indeed listing reappears; first_seen_at preserved, removed_at cleared",
-      "now": "2026-10-04T08:00:00Z",
-      "observed": [
-        {"source": "indeed", "source_job_id": "a1b2c3d4e5f60718", "url": "https://uk.indeed.com/viewjob?jk=a1b2c3d4e5f60718",
-         "title": "Warehouse Operative", "company": "Northern Logistics", "location": "Leeds LS9",
-         "work_type": "temporary", "salary_min": 13, "salary_max": 13, "salary_period": "hour",
-         "posted_at": "2026-10-03T00:00:00Z", "company_logo_url": null,
-         "description": "Temporary warehouse operative needed in Leeds for the peak season. Picking, packing and loading. Shifts Monday to Friday 6am to 2pm. Pay 13.00 per hour, weekly pay. Immediate start. No experience needed, full training given."}
-      ],
-      "expect": {
-        "report": {"jobs_new": 0, "jobs_changed": 1, "jobs_removed": 0},
-        "jobs": [
-          {"id": "indeed:a1b2c3d4e5f60718", "removed_at": null, "first_seen_at": "2026-10-01T08:00:00Z",
-           "last_seen_at": "$now", "salary_min": 13}
-        ],
-        "total_jobs": 4,
-        "live_jobs": 4
+      "failed_detail_source_job_ids": [],
+      "confirmed_removed_source_job_ids": [],
+      "expected": {
+        "report": {
+          "jobs_new": 0,
+          "jobs_changed": 1,
+          "jobs_removed": 0
+        },
+        "rows": {
+          "reed:101": {
+            "first_seen_at": "2026-10-01T09:00:00Z",
+            "last_seen_at": "2026-10-01T11:00:00Z",
+            "removed_at": null,
+            "title": "Senior Backend Engineer 101",
+            "content_hash_equals_run": null
+          },
+          "reed:102": {
+            "first_seen_at": "2026-10-01T09:00:00Z",
+            "last_seen_at": "2026-10-01T11:00:00Z",
+            "removed_at": null,
+            "title": "Backend Engineer 102",
+            "content_hash_equals_run": "initial"
+          },
+          "reed:103": {
+            "first_seen_at": "2026-10-01T10:00:00Z",
+            "last_seen_at": "2026-10-01T11:00:00Z",
+            "removed_at": null,
+            "title": "Backend Engineer 103",
+            "content_hash_equals_run": "unchanged_and_new"
+          }
+        }
       }
     }
   ]

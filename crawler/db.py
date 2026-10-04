@@ -365,10 +365,21 @@ class Store:
             row = cur.fetchone()
             return row["id"] if row else None
 
-    def touch(self, jid: str, now: datetime) -> None:
+    def sight(self, run_id: int, jid: str, now: datetime) -> str | None:
+        """The listing was seen live without its content being read: advance last_seen_at, and if it had been
+        removed it has reappeared (removed_at cleared, first_seen_at kept). -> seen | reappeared | None (unknown id)"""
         with self.conn.cursor() as cur:
-            cur.execute("UPDATE jobs SET last_seen_at=%s WHERE id=%s AND removed_at IS NULL", (now, jid))
+            cur.execute("SELECT removed_at FROM jobs WHERE id=%s FOR UPDATE", (jid,))
+            row = cur.fetchone()
+            if row is None:
+                self.conn.commit()
+                return None
+            cur.execute("UPDATE jobs SET last_seen_at=%s, removed_at=NULL, removal_evidence=NULL WHERE id=%s", (now, jid))
+            event = "reappeared" if row["removed_at"] is not None else "seen"
+            if event == "reappeared":
+                self._event(cur, run_id, jid, now, event, None)
         self.conn.commit()
+        return event
 
     def mark_removed(self, run_id: int, jid: str, now: datetime, evidence: str) -> bool:
         if not evidence:
