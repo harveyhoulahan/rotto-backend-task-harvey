@@ -20,6 +20,9 @@ from .sources import indeed, linkedin, reed
 from .sources.base import Ctx
 
 SOURCES = {"reed": reed, "linkedin": linkedin, "indeed": indeed}
+# Measured first-sweep yields (new jobs, bytes) used until a board has a run of its own: Reed ~170k jobs/GB on
+# job JSON and 500-card pages, LinkedIn ~45k, Indeed ~23k.
+PRIOR_YIELDS = {"reed": (170, 1_000_000), "linkedin": (45, 1_000_000), "indeed": (23, 1_000_000)}
 
 
 def auto_shares(yields: dict[str, tuple[int, int]], names: list[str], floor: float) -> dict[str, float]:
@@ -114,7 +117,7 @@ def main() -> int:
                   "(or pass --allow-no-proxy to crawl from this machine's own IP). Nothing was requested.")
             return 2
         prev = store.last_finished_run()
-        yields = store.source_yields(prev) if prev else {}
+        yields = {**PRIOR_YIELDS, **(store.source_yields(prev) if prev else {})}
         if s.spend_target_gb and s.spend_by:
             deadline = datetime.fromisoformat(s.spend_by)
             run_mb = min(s.max_run_mb, paced_budget_mb(s.spend_target_gb, used_gb, deadline, started, s.loop_period_s))

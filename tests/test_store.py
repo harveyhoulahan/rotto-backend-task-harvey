@@ -138,3 +138,9 @@ def test_paced_budget_spreads_what_is_left_over_the_runs_left():
     assert paced_budget_mb(10.0, 4.0, deadline, NOW + timedelta(hours=9, minutes=30), 3600) == 6000.0
     assert paced_budget_mb(10.0, 10.5, deadline, NOW, 3600) == 0.0
     assert paced_budget_mb(10.0, 9.0, NOW - timedelta(hours=1), NOW, 3600) == 1000.0
+
+
+def test_first_run_shares_follow_measured_priors():
+    from crawler.main import PRIOR_YIELDS, auto_shares
+    shares = auto_shares(PRIOR_YIELDS, ["reed", "linkedin", "indeed"], 0.10)
+    assert shares["reed"] > shares["linkedin"] > shares["indeed"] >= 0.10
