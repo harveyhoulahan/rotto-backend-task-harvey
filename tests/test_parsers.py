@@ -214,7 +214,8 @@ def test_reed_api_detail():
 
 def test_reed_shown_location():
     assert reed._shown_location({"locationName": "Brighton", "countyName": "East Sussex"}) == "Brighton, East Sussex"
-    assert reed._shown_location({"locationName": "West London", "countyName": "London"}) == "West London"
+    assert reed._shown_location({"locationName": "West London", "countyName": "London"}) == "West London, London"
+    assert reed._shown_location({"locationName": "City of London", "countyName": "London"}) == "City of London, London"
     assert reed._shown_location({"locationName": "Bedfordshire", "countyName": "Bedfordshire"}) == "Bedfordshire"
     assert reed._shown_location({"locationName": None, "countyName": "Essex"}) == "Essex"
     assert reed._shown_location({}) is None

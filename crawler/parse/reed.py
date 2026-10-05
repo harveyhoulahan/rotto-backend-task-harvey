@@ -125,10 +125,10 @@ def api_url(job_id: str) -> str:
 
 
 def _shown_location(loc: dict) -> str | None:
-    """Town and county as the page header shows them: "Brighton, East Sussex"; the county is left out when the
-    town name already contains it ("West London", "Bedfordshire")."""
+    """Town and county as the page header shows them: "Brighton, East Sussex", "West London, London"; a single name
+    when the two are the same ("Bedfordshire")."""
     town, county = clean_text(loc.get("locationName")), clean_text(loc.get("countyName"))
-    if town and county and county.lower() not in town.lower():
+    if town and county and town.lower() != county.lower():
         return f"{town}, {county}"
     return town or county
 
