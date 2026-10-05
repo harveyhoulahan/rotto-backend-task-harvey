@@ -86,6 +86,15 @@ def test_uk_validity():
     assert not is_uk_workplace("Remote")
 
 
+def test_uk_metro_areas_and_foreign_namesakes():
+    for loc in ("Greater Burnley Area", "Worcester and Kidderminster Area", "Sunderland, Tyne & Wear",
+                "Dalkeith, Midlothian", "Virginia Water, Surrey", "Belfast, Northern Ireland, United Kingdom"):
+        assert is_uk_workplace(loc), loc
+    for loc in ("Norfolk, Virginia", "Durham, NC", "New City, New York", "Somerset, Kentucky",
+                "Dublin, County Dublin", "Halifax, Nova Scotia, Canada"):
+        assert not is_uk_workplace(loc), loc
+
+
 def test_html_to_text_strips_markup_and_nav():
     html = """<div><nav>Home | Jobs</nav><h2>About</h2><p>Line one.</p><ul><li>Python</li><li>SQL</li></ul>
     <script>var x=1</script><button>Apply</button><p>Bye&nbsp;now.</p></div>"""
