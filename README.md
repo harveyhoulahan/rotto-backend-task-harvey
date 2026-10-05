@@ -58,8 +58,8 @@ Each run rewrites `output/jobs.jsonl` (every row, removed included) and `output/
 
 | | |
 |---|---|
-| Block rate | 0.45% of attempts over the last ten runs, two proxy-pool episodes included |
-| New jobs per GB | 36k across 258k new jobs |
+| Block rate | 0.30% of 449k requests over 58 hourly runs, proxy-pool episodes included |
+| New jobs per GB | 33k: 332k jobs (331k live, 278k distinct after dedupe) on the 10 GB allowance |
 | Field accuracy | 265 of 267 sampled rows match the live board field by field (`make audit`) |
 | Dedupe, cross-board | same employer: precision 1.00, recall 0.98; different names: 0.89 / ~1.0 |
 | Dedupe, random links | 82.5% strict, 93% lenient |
