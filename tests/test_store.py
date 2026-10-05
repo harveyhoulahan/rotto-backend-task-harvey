@@ -1,6 +1,6 @@
 """Store behaviour against the test database (skipped when no Postgres is reachable)."""
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -10,7 +10,7 @@ from crawler.db import LockedStore, Store
 from crawler.lifecycle import test_dsn as resolve_test_dsn
 
 DSN = resolve_test_dsn(settings().database_url)
-NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
 
 
 def _available() -> bool:

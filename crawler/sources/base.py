@@ -102,7 +102,8 @@ def fetch_detail(ctx: Ctx, card: dict, url: str, parse: Callable[[str], dict], *
     if r.outcome == "not_found" and gone is not None and not gone(r.text):
         return "error"
     if r.outcome == "not_found":
-        if ctx.store.get(jid) is not None and ctx.store.mark_removed(ctx.run_id, jid, ctx.now, f"http_{r.status} on detail page"):
+        evidence = f"http_{r.status} on detail page"
+        if ctx.store.get(jid) is not None and ctx.store.mark_removed(ctx.run_id, jid, ctx.now, evidence):
             ctx.stats["removed"] += 1
         return "removed"
     if r.outcome != "ok":
@@ -135,7 +136,8 @@ def store_full(ctx: Ctx, job: dict) -> str:
 
 
 def head_check(ctx: Ctx, card: dict, url: str) -> str:
-    """HEAD a detail URL: 404/410 is removal evidence, 200 just refreshes last_seen_at. -> live | removed | blocked | error"""
+    """HEAD a detail URL: 404/410 is removal evidence, 200 just refreshes last_seen_at.
+    -> live | removed | blocked | error"""
     if not ctx.budget_left():
         return "budget"
     r = ctx.fetcher.get(url, kind="recheck", method="HEAD")
@@ -165,7 +167,10 @@ def recheck_stale(ctx: Ctx, url_for: Callable[[dict], str], parse_for: Callable[
         if halt.is_set() or not ctx.budget_left():
             return "skipped"
         card = {"source": ctx.source, "source_job_id": row["source_job_id"], "url": row["url"]}
-        res = head_check(ctx, card, url_for(card)) if head else fetch_detail(ctx, card, url_for(card), parse_for(card), kind="recheck")
+        if head:
+            res = head_check(ctx, card, url_for(card))
+        else:
+            res = fetch_detail(ctx, card, url_for(card), parse_for(card), kind="recheck")
         with ctx.lock:
             blocks[0] = blocks[0] + 1 if res == "blocked" else 0
             if blocks[0] >= 8:
@@ -195,7 +200,8 @@ def paginate(ctx: Ctx, pages: Callable[[int], str], parse_list: Callable[[str], 
     with ThreadPoolExecutor(max_workers=width) as pool:
         while page < max_pages and ctx.budget_left():
             batch = list(range(page, min(page + width, max_pages)))
-            for p, r in zip(batch, pool.map(lambda n: ctx.fetcher.get(pages(n), kind=kind), batch)):
+            fetched = pool.map(lambda n: ctx.fetcher.get(pages(n), kind=kind), batch)
+            for p, r in zip(batch, fetched, strict=True):
                 ctx.stats["list_pages"] += 1
                 if r.outcome in ("blocked", "error"):
                     ctx.log(f"list page {p} {r.outcome} ({r.block_reason or r.error}); ending this query")

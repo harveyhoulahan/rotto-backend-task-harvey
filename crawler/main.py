@@ -8,7 +8,7 @@ import sys
 import threading
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from . import dedupe
 from .config import load_proxy, settings
@@ -88,7 +88,7 @@ def main() -> int:
     os.makedirs(s.log_dir, exist_ok=True)
     store = Store(s.database_url)
     store.migrate()
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     interrupted = store.close_interrupted_runs(started)
     if interrupted:
         print(f"closed {interrupted} interrupted run(s); their rows are kept, nothing was removed")
@@ -108,11 +108,11 @@ def main() -> int:
         proxy = load_proxy()
         used_gb = store.total_bytes() / 1e9 + s.proxy_gb_unlogged
         if s.max_total_gb and used_gb >= s.max_total_gb:
-            store.finish_run(run_id, datetime.now(timezone.utc), "proxy cap", {})
+            store.finish_run(run_id, datetime.now(UTC), "proxy cap", {})
             print(f"proxy cap: {used_gb:.2f} GB used >= MAX_TOTAL_GB={s.max_total_gb}; nothing was requested")
             return 3
         if proxy is None and not args.allow_no_proxy:
-            store.finish_run(run_id, datetime.now(timezone.utc), "no_proxy", {})
+            store.finish_run(run_id, datetime.now(UTC), "no_proxy", {})
             print("No proxy configured: set PROXY_URL or PROXY_HOST/PROXY_PORT/PROXY_USERNAME/PROXY_PASSWORD "
                   "(or pass --allow-no-proxy to crawl from this machine's own IP). Nothing was requested.")
             return 2
@@ -138,7 +138,8 @@ def main() -> int:
         signal.signal(signal.SIGTERM, _sig)
         with ThreadPoolExecutor(max_workers=len(sources)) as pool:
             futs = {name: pool.submit(crawl_source, name, s.database_url, run_id, started, s, proxy, budget, stop,
-                                      s.log_dir, shares.get(name, 1 / len(sources))) for name in sources if name in SOURCES}
+                                      s.log_dir, shares.get(name, 1 / len(sources)))
+                    for name in sources if name in SOURCES}
             stats["shares"] = shares
             stats["budget_mb"] = run_mb
             for name, f in futs.items():
@@ -146,11 +147,12 @@ def main() -> int:
         if stop.is_set():
             status = "interrupted"
         elif budget.exhausted() or all(st.get("stop_reason") for k, st in stats.items() if k in SOURCES):
-            status = "stopped: " + (budget.exhausted() or ", ".join(f"{k} {v.get('stop_reason')}" for k, v in stats.items() if k in SOURCES))
+            reasons = ", ".join(f"{k} {v.get('stop_reason')}" for k, v in stats.items() if k in SOURCES)
+            status = "stopped: " + (budget.exhausted() or reasons)
 
         dedupe.run(store, run_id, Embedder.from_env())
 
-    finished = datetime.now(timezone.utc)
+    finished = datetime.now(UTC)
     report = write_exports(store, s.output_dir, run_id=run_id, started_at=started, finished_at=finished,
                            usd_per_gb=s.proxy_usd_per_gb, extra={"status": status, "sources": stats})
     store.finish_run(run_id, finished, status, report)

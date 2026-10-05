@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from crawler import dedupe
@@ -16,7 +16,7 @@ D2 = ("Temporary warehouse operative needed in Leeds for the peak season. Pickin
 def row(i, title, company, location, desc, seen, **extra):
     return {"id": i, "source": i.split(":")[0], "title": title, "company": company, "location": location,
             "description": desc, "simhash": dedupe.simhash64(desc), "canonical_job_id": i,
-            "first_seen_at": datetime(2026, 10, seen, tzinfo=timezone.utc), **extra}
+            "first_seen_at": datetime(2026, 10, seen, tzinfo=UTC), **extra}
 
 
 def test_same_job_two_boards_links_with_stable_canonical():

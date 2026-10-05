@@ -1,12 +1,12 @@
 """Parser tests on synthetic markup shaped like each board's real pages. Saved probe bodies
 (probe/bodies/*.html) are used in addition when present."""
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from crawler.parse import indeed, linkedin, reed
 
-NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
 
 LI_SEARCH = """
 <li><div class="base-card relative w-full hover:no-underline focus:no-underline base-card--link base-search-card base-search-card--link job-search-card"
@@ -51,13 +51,13 @@ REED_DETAIL = """<html><head><script type="application/ld+json">%s</script></hea
 <li data-qa="job-metadata-location">Manchester, Lancashire</li><li>Permanent, full-time</li><li>Hybrid</li></ul></div>
 <div data-qa="similar-jobs-container"><ul data-qa="job-metadata"><li data-qa="job-metadata-salary">£11 - £14 per hour</li>
 <li data-qa="job-metadata-location">Leeds</li><li>Temporary, part-time</li></ul></div>
-<a href="/jobs/senior-python-developer/101">Senior Python Developer</a></body></html>""" % json.dumps({
+<a href="/jobs/senior-python-developer/101">Senior Python Developer</a></body></html>""".replace("%s", json.dumps({
     "@context": "http://schema.org", "@type": "JobPosting", "title": "Senior Python Developer",
     "description": "<p>We are hiring.</p><ul><li>Python</li></ul>", "datePosted": "2026-09-29T00:00:00Z",
     "validThrough": "2026-11-10T00:00:00Z", "employmentType": ["FULL_TIME", "PERMANENT"],
     "hiringOrganization": {"@type": "Organization", "name": "Acme Analytics Ltd", "logo": "https://resources.reed.co.uk/logo.png"},
     "jobLocation": {"@type": "Place", "address": {"addressLocality": "Manchester", "addressRegion": "Lancashire", "addressCountry": "GB"}},
-    "identifier": {"@type": "PropertyValue", "name": "Reed", "value": "101"}})
+    "identifier": {"@type": "PropertyValue", "name": "Reed", "value": "101"}}))
 
 
 def test_linkedin_search_cards():
@@ -69,7 +69,7 @@ def test_linkedin_search_cards():
     assert c["title"] == "Senior Python Developer" and c["company"] == "Acme Analytics"
     assert c["location"] == "Manchester, England, United Kingdom"
     assert c["company_logo_url"].endswith("acme.png") and c["_posted_text"] == "2026-10-01"
-    assert c["posted_at"] == datetime(2026, 10, 1, tzinfo=timezone.utc) and c["_posted_exact"]
+    assert c["posted_at"] == datetime(2026, 10, 1, tzinfo=UTC) and c["_posted_exact"]
 
 
 def test_linkedin_posting():
@@ -95,7 +95,7 @@ def test_indeed_search_mosaic():
     assert c["source_job_id"] == "a1b2c3d4e5f60718" and c["url"].endswith("jk=a1b2c3d4e5f60718")
     assert c["work_type"] == "temporary"
     assert (c["salary_min"], c["salary_max"], c["salary_period"]) == (Decimal("12.5"), Decimal("12.5"), "hour")
-    assert c["posted_at"] == datetime(2026, 9, 30, 0, 0, tzinfo=timezone.utc)
+    assert c["posted_at"] == datetime(2026, 9, 30, 0, 0, tzinfo=UTC)
     assert c["company_logo_url"].endswith("x.png")
 
 
@@ -118,7 +118,7 @@ def test_reed_detail_jsonld():
     assert j["location"] == "Manchester, Lancashire" and j["work_type"] == "full time"
     assert (j["salary_min"], j["salary_max"], j["salary_period"]) == (Decimal("60000"), Decimal("70000"), "year")
     assert j["description"] == "We are hiring.\n- Python"
-    assert j["posted_at"] == datetime(2026, 9, 29, tzinfo=timezone.utc)
+    assert j["posted_at"] == datetime(2026, 9, 29, tzinfo=UTC)
     assert j["company_logo_url"].endswith("logo.png")
     assert j["_remote"] is False
 
@@ -140,7 +140,7 @@ def test_reed_detail_from_page_data():
     assert j["source_job_id"] == "57341124" and j["company"] == "Greencore" and j["location"] == "East London"
     assert (j["salary_min"], j["salary_max"], j["salary_period"]) == (Decimal("13.63"), Decimal("13.63"), "hour")
     assert j["work_type"] == "full time" and j["_country"] == "GB"
-    assert j["posted_at"] == datetime(2026, 9, 14, 9, 34, 48, 217000, tzinfo=timezone.utc)
+    assert j["posted_at"] == datetime(2026, 9, 14, 9, 34, 48, 217000, tzinfo=UTC)
     assert j["description"] == "Contract Type: Permanent\n- Shift work"
     jd["jobSalary"] = {"displaySalary": "Salary negotiable", "from": 45000, "to": 60000, "type": {"name": "per annum"}}
     jd["jobContractType"] = {"name": "Contract"}

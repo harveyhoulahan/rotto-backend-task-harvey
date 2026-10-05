@@ -36,13 +36,15 @@ def client():
 
 def ask(cl, state: str, questions: dict[str, str]) -> dict[str, float]:
     from typesafe_sdk import Choice
-    res = cl.system_one(state=state, questions={k: Choice(instructions=v, criteria=YES_NO) for k, v in questions.items()})
+    typed = {k: Choice(instructions=v, criteria=YES_NO) for k, v in questions.items()}
+    res = cl.system_one(state=state, questions=typed)
     return {k: float(res.choices[k].probabilities.get("yes", 0.0)) for k in questions}
 
 
 def fmt(r: dict) -> str:
     return (f"Board: {r['source']}\nTitle: {r['title']}\nCompany: {r.get('company')}\nLocation: {r.get('location')}\n"
-            f"Work type: {r.get('work_type')}\nSalary: {r.get('salary_min')}-{r.get('salary_max')} {r.get('salary_period') or ''}\n"
+            f"Work type: {r.get('work_type')}\n"
+            f"Salary: {r.get('salary_min')}-{r.get('salary_max')} {r.get('salary_period') or ''}\n"
             f"Posted: {r.get('posted_at')}\nDescription:\n{(r.get('description') or '')[:2500]}")
 
 
@@ -56,8 +58,10 @@ FIELD_QUESTIONS = {
     "uk_workplace": "The job has a UK workplace, or is a remote role explicitly open to UK-based workers.",
     "work_type_ok": "The stored work type matches the description (full time, part time, contract, temporary) or is "
                     "correctly empty when the description does not say.",
-    "salary_ok": "The stored salary amounts and period match the description, or are correctly empty when no salary is stated.",
-    "description_clean": "The description contains only the job advert text, with no navigation, cookie or sign-in boilerplate.",
+    "salary_ok": "The stored salary amounts and period match the description, or are correctly empty when no "
+                 "salary is stated.",
+    "description_clean": "The description contains only the job advert text, with no navigation, cookie or "
+                         "sign-in boilerplate.",
     "title_company_ok": "The stored title and company agree with the description.",
 }
 
@@ -104,22 +108,24 @@ def label_links(n: int) -> None:
     with store.conn.cursor() as cur:
         cur.execute("SELECT a, b, sim, rule FROM dedupe_links ORDER BY random() LIMIT %s", (n,))
         links = cur.fetchall()
-        cur.execute("SELECT * FROM jobs WHERE id = ANY(%s)", ([x for l in links for x in (l["a"], l["b"])],))
+        cur.execute("SELECT * FROM jobs WHERE id = ANY(%s)", ([x for k in links for x in (k["a"], k["b"])],))
         rows = {r["id"]: r for r in cur.fetchall()}
     os.makedirs("analysis", exist_ok=True)
     yes = 0
     with open(LINKS, "a", encoding="utf-8") as fh:
-        for l in links:
-            a, b = rows.get(l["a"]), rows.get(l["b"])
+        for link in links:
+            a, b = rows.get(link["a"]), rows.get(link["b"])
             if not a or not b:
                 continue
             answers = ask(cl, "LISTING A\n" + fmt(a) + "\n\nLISTING B\n" + fmt(b), PAIR_QUESTIONS)
             same = answers["same_job"] >= 0.7
             yes += same
-            fh.write(json.dumps({"a": a["id"], "b": b["id"], "sim": l["sim"], "rule": l["rule"], "jev": answers}) + "\n")
+            rec = {"a": a["id"], "b": b["id"], "sim": link["sim"], "rule": link["rule"], "jev": answers}
+            fh.write(json.dumps(rec) + "\n")
             if not same:
-                print(f"FP? {a['id']} ~ {b['id']} sim={l['sim']:.2f} jev={answers['same_job']:.2f} | "
-                      f"{a['title'][:40]} @ {a.get('company')} [{a.get('location')}] vs {b['title'][:40]} @ {b.get('company')} [{b.get('location')}]")
+                side = lambda j: f"{j['title'][:40]} @ {j.get('company')} [{j.get('location')}]"  # noqa: E731
+                print(f"FP? {a['id']} ~ {b['id']} sim={link['sim']:.2f} jev={answers['same_job']:.2f} | "
+                      f"{side(a)} vs {side(b)}")
     print(f"{len(links)} links judged, {yes} same job -> precision {yes / max(1, len(links)):.3f}")
     store.close()
 
@@ -164,7 +170,8 @@ def qa(n: int) -> None:
             fh.write(json.dumps({"id": r["id"], "answers": answers, "flags": bad}) + "\n")
             if bad:
                 print(f"{r['id']}: {bad} | {r['title'][:50]} @ {r.get('company')} [{r.get('location')}] "
-                      f"wt={r.get('work_type')} sal={r.get('salary_min')}-{r.get('salary_max')} {r.get('salary_period')}")
+                      f"wt={r.get('work_type')} "
+                      f"sal={r.get('salary_min')}-{r.get('salary_max')} {r.get('salary_period')}")
     print(f"{len(rows)} rows checked, {flagged} flagged -> {QA}")
     store.close()
 

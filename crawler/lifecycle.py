@@ -13,8 +13,8 @@ import glob
 import json
 import os
 import sys
-from datetime import datetime, timezone
-from decimal import Decimal
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit, urlunsplit
 
 from . import dedupe
@@ -28,9 +28,9 @@ def _parse_ts(v):
     if v is None:
         return None
     if isinstance(v, datetime):
-        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+        return v if v.tzinfo else v.replace(tzinfo=UTC)
     dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def test_dsn(main_dsn: str) -> str:
@@ -93,7 +93,7 @@ def _matches(expected, actual) -> bool:
     if isinstance(actual, Decimal):
         try:
             return Decimal(str(expected)) == actual
-        except Exception:
+        except InvalidOperation:
             return False
     return str(expected) == str(actual)
 

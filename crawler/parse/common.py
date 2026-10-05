@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html as _html
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from bs4 import BeautifulSoup, NavigableString
@@ -13,7 +13,8 @@ _BLOCK = {"p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6"
 _DROP = {"script", "style", "noscript", "svg", "button", "form", "input", "nav", "iframe", "template"}
 
 
-_LEFTOVER_TAG = re.compile(r"</?(?:ul|ol|li|p|div|span|br|strong|b|i|em|u|a|font|h[1-6]|table|tr|td|th|tbody|thead)\b[^<>]{0,400}>", re.I)
+_LEFTOVER_TAG = re.compile(r"</?(?:ul|ol|li|p|div|span|br|strong|b|i|em|u|a|font|h[1-6]|table|tr|td|th|tbody|thead)\b"
+                           r"[^<>]{0,400}>", re.I)
 
 
 def html_to_text(html: str | None, root_selector: str | None = None) -> str | None:
@@ -144,22 +145,22 @@ def parse_posted_at(text: str | None, now: datetime) -> datetime | None:
     for fmt in _ABS_FORMATS:
         try:
             dt = datetime.strptime(t.replace("Z", "+0000") if fmt.endswith("Z") else t, fmt)
-            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+            return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
         except ValueError:
             continue
     try:
         dt = datetime.fromisoformat(t.replace("Z", "+00:00"))
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
     except ValueError:
         pass
     low = t.lower()
-    m = re.search(r"\b(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december|"
-                  r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b(?!\s+\d{4})", low)
+    m = re.search(r"\b(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|"
+                  r"december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b(?!\s+\d{4})", low)
     if m:
-        for fmt in ("%d %B", "%d %b"):
+        for fmt in ("%d %B %Y", "%d %b %Y"):
+            month = m.group(2)[:3] if fmt == "%d %b %Y" else m.group(2)
             try:
-                d = datetime.strptime(f"{m.group(1)} {m.group(2)[:3] if fmt == '%d %b' else m.group(2)}", fmt)
-                dt = d.replace(year=now.year, tzinfo=timezone.utc)
+                dt = datetime.strptime(f"{m.group(1)} {month} {now.year}", fmt).replace(tzinfo=UTC)
                 return dt.replace(year=now.year - 1) if dt > now + timedelta(days=1) else dt
             except ValueError:
                 continue
@@ -179,11 +180,11 @@ def parse_posted_at(text: str | None, now: datetime) -> datetime | None:
     return None
 
 
-def epoch_ms_to_dt(ms: int | float | None) -> datetime | None:
+def epoch_ms_to_dt(ms: float | None) -> datetime | None:
     if not ms:
         return None
     try:
-        return datetime.fromtimestamp(float(ms) / 1000.0, tz=timezone.utc)
+        return datetime.fromtimestamp(float(ms) / 1000.0, tz=UTC)
     except (OverflowError, OSError, ValueError):
         return None
 

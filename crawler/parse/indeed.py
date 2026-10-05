@@ -5,7 +5,7 @@ import json
 import re
 from collections.abc import Iterator
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -63,11 +63,11 @@ def _salary_from_extracted(ex: dict | None) -> tuple[Decimal | None, Decimal | N
     lo, hi = ex.get("min"), ex.get("max")
     t = str(ex.get("type") or "").lower()
     period = {"yearly": "year", "annual": "year", "year": "year", "daily": "day", "day": "day",
-              "hourly": "hour", "hour": "hour"}.get(t.lower().rstrip("s"))
+              "hourly": "hour", "hour": "hour"}.get(t.rstrip("s"))
     try:
         lo = Decimal(str(lo)) if lo not in (None, "") else None
         hi = Decimal(str(hi)) if hi not in (None, "") else None
-    except Exception:
+    except InvalidOperation:
         return None, None, None
     lo = lo if lo is not None and lo > 0 else None
     hi = hi if hi is not None and hi > 0 else None
@@ -115,7 +115,8 @@ def parse_search(html: str, now: datetime) -> list[dict]:
             snippet = (r.get("salarySnippet") or {}).get("text") if isinstance(r.get("salarySnippet"), dict) else None
             if lo is None and hi is None and snippet:
                 lo, hi, per = parse_salary(snippet)
-            branding = r.get("companyBrandingAttributes") if isinstance(r.get("companyBrandingAttributes"), dict) else {}
+            branding = r.get("companyBrandingAttributes")
+            branding = branding if isinstance(branding, dict) else {}
             posted = epoch_ms_to_dt(r.get("pubDate")) or parse_posted_at(r.get("formattedRelativeTime"), now)
             taxo = {t.get("label"): [a.get("label") for a in t.get("attributes") or []]
                     for t in r.get("taxonomyAttributes") or [] if isinstance(t, dict)}
@@ -128,7 +129,8 @@ def parse_search(html: str, now: datetime) -> list[dict]:
                 "work_type": normalise_work_type(*job_types) if job_types else None,
                 "salary_min": lo, "salary_max": hi, "salary_period": per,
                 "posted_at": posted,
-                "_remote": bool(r.get("remoteLocation")) or any("remote" in (x or "").lower() for x in taxo.get("remote", [])),
+                "_remote": bool(r.get("remoteLocation"))
+                           or any("remote" in (x or "").lower() for x in taxo.get("remote", [])),
                 "_expired": bool(r.get("expired")),
                 "_country": r.get("country") if isinstance(r.get("country"), str) else None,
                 "_snippet": html_to_text(r.get("snippet") or ""),

@@ -1,6 +1,6 @@
 """Shared crawl loop against the test database with a fake fetcher: refresh policy, removal evidence, blocks."""
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -20,7 +20,7 @@ from crawler.sources.base import (
 )
 
 DSN = resolve_test_dsn(settings().database_url)
-NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
 DESC = "Band 5 staff nurse for the medical ward. Full training, NHS pension, 37.5 hours per week."
 
 
@@ -219,7 +219,8 @@ def test_reed_api_falls_back_to_the_page_and_only_removes_on_a_real_not_found(ct
     from tests.test_parsers import REED_API
     page = "https://www.reed.co.uk/jobs/support-worker/1"
     c = {"source": "reed", "source_job_id": "1", "url": page, "title": "Support Worker"}
-    body = _json.loads(_json.dumps(REED_API)); body["result"]["jobDetails"]["id"] = 1
+    body = _json.loads(_json.dumps(REED_API))
+    body["result"]["jobDetails"]["id"] = 1
     ctx.fetcher.responses = {RP.api_url("1"): ok(RP.api_url("1"), _json.dumps(body))}
     assert R.fetch_job(ctx, c) == "stored" and ctx.fetcher.calls == [RP.api_url("1")]
     ctx.fetcher.calls.clear()

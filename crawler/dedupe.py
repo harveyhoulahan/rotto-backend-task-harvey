@@ -13,15 +13,16 @@ import math
 import re
 from collections import defaultdict
 from collections.abc import Iterable
+from datetime import UTC
 
 _WORD = re.compile(r"[a-z0-9][a-z0-9+#.]*")
 _COMPANY_NOISE = re.compile(r"\b(ltd|limited|plc|llp|llc|inc|incorporated|group|holdings|uk|the|co|company|"
                             r"recruitment|recruiting|resourcing|consulting|solutions|services|international)\b")
 _TITLE_NOISE = re.compile(r"\b(m/f/d|f/m/x|urgent|hiring now|new|immediate start)\b")
-_STOP = frozenset("the and for with you our are will this that have from your work team can all more has been "
-                  "being their they them its were was not but out job role who what when where how why should would "
-                  "could may about into over under after before during between through per each any we us "
-                  "an a of to in on at by is it as or be if".split())
+_STOP = frozenset("the and for with you our are will this that have from your work team can all more has been being "
+                  "their they them its were was not but out job role who what when where how why should would could "
+                  "may about into over under after before during between through per each any we us an a of to in on "
+                  "at by is it as or be if".split())
 _SENIORITY = {"senior": "snr", "sr": "snr", "snr": "snr", "junior": "jnr", "jr": "jnr", "jnr": "jnr",
               "lead": "lead", "principal": "principal", "head": "head", "staff": "staff", "trainee": "jnr",
               "graduate": "jnr"}
@@ -72,7 +73,7 @@ def simhash64(text: str | None, shingle: int = 3) -> int | None:
 
 
 def hamming(a: int, b: int) -> int:
-    return bin((a ^ b) & ((1 << 64) - 1)).count("1")
+    return ((a ^ b) & ((1 << 64) - 1)).bit_count()
 
 
 def hashed_vector(text: str | None) -> dict[int, float]:
@@ -115,22 +116,26 @@ class UnionFind:
 
 
 _LOC_GENERIC = frozenset("united kingdom uk england scotland wales northern ireland great britain greater area city "
-                         "county north south east west central upon on the and region metropolitan borough district".split())
+                         "county north south east west central upon on the and region metropolitan borough "
+                         "district".split())
 _NATION_TOWNS = {
-    "scotland": frozenset("edinburgh glasgow aberdeen dundee inverness perth stirling paisley livingston falkirk ayr kilmarnock "
-                          "dunfermline cumbernauld hamilton motherwell greenock kirkcaldy".split()),
-    "wales": frozenset("cardiff swansea newport wrexham bangor barry neath bridgend llanelli caerphilly cwmbran merthyr "
-                       "rhondda pontypridd aberystwyth carmarthen".split()),
-    "ireland": frozenset("belfast derry londonderry lisburn newry armagh bangor craigavon ballymena newtownabbey".split()),
+    "scotland": frozenset("edinburgh glasgow aberdeen dundee inverness perth stirling paisley livingston falkirk ayr "
+                          "kilmarnock dunfermline cumbernauld hamilton motherwell greenock kirkcaldy".split()),
+    "wales": frozenset("cardiff swansea newport wrexham bangor barry neath bridgend llanelli caerphilly cwmbran "
+                       "merthyr rhondda pontypridd aberystwyth carmarthen".split()),
+    "ireland": frozenset("belfast derry londonderry lisburn newry armagh bangor craigavon ballymena "
+                         "newtownabbey".split()),
 }
 _NATION_OF = {t: n for n, ts in _NATION_TOWNS.items() for t in ts}
-_REMOTE = re.compile(r"\b(remote|home[- ]based|work from home|wfh|nationwide|anywhere in the uk|across the uk|multiple locations)\b")
-_ENGLISH_TOWNS = frozenset("london manchester birmingham leeds liverpool sheffield bristol newcastle nottingham leicester "
-                           "coventry bradford southampton portsmouth plymouth reading brighton oxford cambridge york derby "
-                           "stoke wolverhampton sunderland norwich exeter hull milton keynes luton bolton bournemouth "
-                           "peterborough swindon northampton ipswich warrington slough gloucester watford blackpool "
-                           "preston middlesbrough huddersfield oldham stockport telford chelmsford basingstoke maidstone "
-                           "colchester crawley guildford doncaster rotherham wigan salford".split())
+_REMOTE = re.compile(r"\b(remote|home[- ]based|work from home|wfh|nationwide|anywhere in the uk|across the uk"
+                     r"|multiple locations)\b")
+_ENGLISH_TOWNS = frozenset("london manchester birmingham leeds liverpool sheffield bristol newcastle nottingham "
+                           "leicester coventry bradford southampton portsmouth plymouth reading brighton oxford "
+                           "cambridge york derby stoke wolverhampton sunderland norwich exeter hull milton keynes "
+                           "luton bolton bournemouth peterborough swindon northampton ipswich warrington slough "
+                           "gloucester watford blackpool preston middlesbrough huddersfield oldham stockport telford "
+                           "chelmsford basingstoke maidstone colchester crawley guildford doncaster rotherham wigan "
+                           "salford".split())
 _POSTCODE = re.compile(r"^[a-z]{1,2}\d[a-z\d]?$|^\d[a-z]{2}$")
 
 
@@ -213,22 +218,24 @@ def text_similarity(a: dict, b: dict) -> float:
     return cosine(va, vb)
 
 
-_QUALIFIERS = frozenset("snr jnr lead head principal trainee apprentice graduate day days night nights evening evenings "
-                        "weekend weekends morning mornings part full time temp temporary permanent contract enterprise "
-                        "smb mid market midmarket remote hybrid onsite shunter driver assistant manager director".split())
+_QUALIFIERS = frozenset("snr jnr lead head principal trainee apprentice graduate day days night nights evening "
+                        "evenings weekend weekends morning mornings part full time temp temporary permanent contract "
+                        "enterprise smb mid market midmarket remote hybrid onsite shunter driver assistant manager "
+                        "director".split())
 
 
 _ROLE_NOUNS = frozenset("leader officer manager assistant executive director engineer developer analyst consultant "
-                        "coordinator administrator operative technician nurse teacher driver chef cleaner advisor adviser "
-                        "specialist associate supervisor partner apprentice intern trainee receptionist accountant architect "
-                        "designer scientist surveyor electrician plumber mechanic labourer porter barista waiter pharmacist "
-                        "dentist doctor solicitor paralegal lawyer recruiter agent clerk planner buyer controller handler "
-                        "practitioner therapist carer worker operator fitter welder inspector auditor "
-                        "kitchen bar floor waiting housekeeping reception warehouse sales marketing finance hr".split())
+                        "coordinator administrator operative technician nurse teacher driver chef cleaner advisor "
+                        "adviser specialist associate supervisor partner apprentice intern trainee receptionist "
+                        "accountant architect designer scientist surveyor electrician plumber mechanic labourer "
+                        "porter barista waiter pharmacist dentist doctor solicitor paralegal lawyer recruiter agent "
+                        "clerk planner buyer controller handler practitioner therapist carer worker operator fitter "
+                        "welder inspector auditor kitchen bar floor waiting housekeeping reception warehouse sales "
+                        "marketing finance hr".split())
 
 
-_HARD_QUALIFIERS = frozenset("day days night nights evening evenings weekend weekends morning mornings "
-                             "snr jnr lead head principal staff maestro apprentice part full".split())
+_HARD_QUALIFIERS = frozenset("day days night nights evening evenings weekend weekends morning mornings snr jnr lead "
+                             "head principal staff maestro apprentice part full".split())
 
 
 def title_conflict(ta: str, tb: str, strict: bool = True) -> bool:
@@ -276,18 +283,18 @@ def decide(a: dict, b: dict, *, t_same_company: float = 0.86, t_cross_company: f
     ev = {"sim": round(sim, 4), "title_sim": round(title_sim, 3)}
     if ca and cb and ca == cb:
         if sim >= t_same_company:
-            return {**ev, "rule": "same company, text >= %.2f" % t_same_company}
+            return {**ev, "rule": f"same company, text >= {t_same_company:.2f}"}
         if sim >= 0.80 and same_title:
             return {**ev, "rule": "same company and title, text >= 0.80"}
         return None
     if ca and cb:
         if sim >= t_cross_company:
-            return {**ev, "rule": "different company names, text >= %.2f" % t_cross_company}
+            return {**ev, "rule": f"different company names, text >= {t_cross_company:.2f}"}
         if (sim >= 0.85 and same_title and a.get("source") and b.get("source") and a["source"] != b["source"]
                 and _same_loc(a, b) is True):
             return {**ev, "rule": "other board, same title and town, text >= 0.85"}
         return None
-    return {**ev, "rule": "company unknown, text >= %.2f" % t_unknown_company} if sim >= t_unknown_company else None
+    return {**ev, "rule": f"company unknown, text >= {t_unknown_company:.2f}"} if sim >= t_unknown_company else None
 
 
 def is_duplicate(a: dict, b: dict, **thresholds) -> bool:
@@ -366,8 +373,8 @@ def assign_canonical(rows: list[dict], pairs: Iterable[tuple[str, str]]) -> list
     return changes
 
 
-def link_with_evidence(rows: list[dict], focus: set[str] | None = None,
-                       neighbours: dict[str, list[str]] | None = None, **thresholds) -> tuple[list[tuple[str, str]], list[dict]]:
+def link_with_evidence(rows: list[dict], focus: set[str] | None = None, neighbours: dict[str, list[str]] | None = None,
+                       **thresholds) -> tuple[list[tuple[str, str]], list[dict]]:
     links = []
     for a, b in candidate_pairs(rows, focus, neighbours):
         ev = decide(a, b, **thresholds)
@@ -381,7 +388,8 @@ def link(rows: list[dict], focus: set[str] | None = None, neighbours: dict[str, 
     return link_with_evidence(rows, focus, neighbours, **thresholds)[0]
 
 
-def nearest_neighbours(ids: list[str], matrix, focus_ids: list[str], k: int = 15, floor: float = 0.80) -> dict[str, list[str]]:
+def nearest_neighbours(ids: list[str], matrix, focus_ids: list[str], k: int = 15,
+                       floor: float = 0.80) -> dict[str, list[str]]:
     """Brute-force cosine neighbours (unit vectors) for the focus rows against every live row."""
     import numpy as np
     if not ids or not focus_ids:
@@ -423,8 +431,8 @@ def run(store, run_id: int, embedder=None, *, full: bool = False, log=print) -> 
         neighbours = nearest_neighbours(ids, matrix, focus_ids)
     changes, links = link_with_evidence(rows, focus, neighbours)
     n = store.set_canonical(changes)
-    from datetime import datetime, timezone
-    store.save_links(links, run_id, datetime.now(timezone.utc))
+    from datetime import datetime
+    store.save_links(links, run_id, datetime.now(UTC))
     log(f"dedupe: {len(rows)} live rows, {len(with_emb)} embedded, {len(focus) if focus else len(rows)} focus, "
         f"{len(links)} links, {n} canonical assignments updated")
     return n

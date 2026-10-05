@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlencode
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -18,6 +18,7 @@ from crawler.db import Store  # noqa: E402
 from crawler.http import Budget, Fetcher  # noqa: E402
 from crawler.parse import indeed, linkedin, reed  # noqa: E402
 from crawler.sources.indeed import descs_url  # noqa: E402
+from crawler.sources.linkedin import POSTING  # noqa: E402
 
 FIELDS = ["title", "company", "location", "work_type", "salary_min", "salary_max", "salary_period", "description"]
 
@@ -41,7 +42,8 @@ def indeed_live(f: Fetcher, r: dict, now: datetime) -> dict:
     for q, loc in tries:
         resp = f.get(f"{indeed.BASE}/jobs?" + urlencode({"q": q, "l": loc}), kind="audit")
         if resp.ok:
-            card = next((c for c in indeed.parse_search(resp.text, now) if c["source_job_id"] == r["source_job_id"]), None)
+            cards = indeed.parse_search(resp.text, now)
+            card = next((c for c in cards if c["source_job_id"] == r["source_job_id"]), None)
         if card:
             break
     if card is None:
@@ -57,8 +59,12 @@ def indeed_live(f: Fetcher, r: dict, now: datetime) -> dict:
     if job.get("work_type") is None and footer.get("work_type"):
         job["work_type"] = footer["work_type"]
     if job.get("salary_min") is None and job.get("salary_max") is None and "salary_min" in footer:
-        job.update(salary_min=footer["salary_min"], salary_max=footer["salary_max"], salary_period=footer["salary_period"])
+        job.update({k: footer[k] for k in ("salary_min", "salary_max", "salary_period")})
     return {"status": "ok", "job": job}
+
+
+def no_page(resp) -> dict:
+    return {"status": "removed" if resp.outcome == "not_found" else "unknown"}
 
 
 def main() -> int:
@@ -71,23 +77,24 @@ def main() -> int:
     proxy = load_proxy()
     if proxy is None:
         sys.exit("no proxy configured")
-    run_id = store.begin_run(datetime.now(timezone.utc))
+    run_id = store.begin_run(datetime.now(UTC))
     budget = Budget(10**9, 3600)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     total = mismatched = removed = unknown = 0
     for source in args.sources.split(","):
         with store.conn.cursor() as cur:
-            cur.execute("SELECT * FROM jobs WHERE source=%s AND removed_at IS NULL ORDER BY random() LIMIT %s", (source, args.n))
+            cur.execute("SELECT * FROM jobs WHERE source=%s AND removed_at IS NULL ORDER BY random() LIMIT %s",
+                        (source, args.n))
             rows = cur.fetchall()
         f = Fetcher(source=source, proxy=proxy, settings=s, store=store, run_id=run_id, budget=budget)
         for r in rows:
             total += 1
             if source == "reed":
                 resp = f.get(r["url"], kind="audit")
-                parsed = reed.parse_detail(resp.text, r["url"], now) if resp.ok else {"status": "removed" if resp.outcome == "not_found" else "unknown"}
+                parsed = reed.parse_detail(resp.text, r["url"], now) if resp.ok else no_page(resp)
             elif source == "linkedin":
-                resp = f.get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{r['source_job_id']}", kind="audit")
-                parsed = linkedin.parse_posting(resp.text, r["source_job_id"], now) if resp.ok else {"status": "removed" if resp.outcome == "not_found" else "unknown"}
+                resp = f.get(POSTING.format(r["source_job_id"]), kind="audit")
+                parsed = linkedin.parse_posting(resp.text, r["source_job_id"], now) if resp.ok else no_page(resp)
             else:
                 resp = None
                 parsed = indeed_live(f, r, now)
@@ -105,8 +112,9 @@ def main() -> int:
             if diffs:
                 mismatched += 1
                 print(f"{r['id']}: " + "; ".join(f"{k}: stored={a!r} live={b!r}"[:160] for k, (a, b) in diffs.items()))
-    print(f"\n{total} checked: {total - mismatched - removed - unknown} match, {mismatched} differ, {removed} removed since, {unknown} unverifiable")
-    store.finish_run(run_id, datetime.now(timezone.utc), "audit", {"checked": total, "mismatched": mismatched})
+    matched = total - mismatched - removed - unknown
+    print(f"\n{total} checked: {matched} match, {mismatched} differ, {removed} removed since, {unknown} unverifiable")
+    store.finish_run(run_id, datetime.now(UTC), "audit", {"checked": total, "mismatched": mismatched})
     store.close()
     return 1 if mismatched else 0
 

@@ -87,7 +87,8 @@ def api_headers() -> dict:
 
 def fetch_job(ctx: Ctx, card: dict) -> str:
     """Job JSON first; the page carries the same data, so an API error or an unexpected shape falls back to it."""
-    res = fetch_detail(ctx, card, P.api_url(card["source_job_id"]), lambda text: P.parse_api(text, card["url"], ctx.now),
+    res = fetch_detail(ctx, card, P.api_url(card["source_job_id"]),
+                       lambda text: P.parse_api(text, card["url"], ctx.now),
                        headers=api_headers(), gone=lambda body: "Job not found" in body)
     if res in ("error", "unknown"):
         ctx.stats["api_fallback"] = ctx.stats.get("api_fallback", 0) + 1

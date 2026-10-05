@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from bs4 import BeautifulSoup
 
@@ -98,7 +98,7 @@ def _salary_from_jsonld(bs) -> tuple[Decimal | None, Decimal | None, str | None]
     try:
         lo = Decimal(str(lo)) if lo not in (None, "") else None
         hi = Decimal(str(hi)) if hi not in (None, "") else None
-    except Exception:
+    except InvalidOperation:
         return None, None, None
     if lo is not None and hi is not None and lo > hi:
         lo, hi = hi, lo
@@ -109,7 +109,8 @@ def _salary_from_jsonld(bs) -> tuple[Decimal | None, Decimal | None, str | None]
 
 def _job_details(soup: BeautifulSoup) -> dict | None:
     data = _next_data(soup)
-    jd = ((((data or {}).get("props") or {}).get("pageProps") or {}).get("consolidatedJobDetails") or {}).get("jobDetails")
+    props = ((data or {}).get("props") or {}).get("pageProps") or {}
+    jd = (props.get("consolidatedJobDetails") or {}).get("jobDetails")
     return jd if isinstance(jd, dict) and jd.get("title") else None
 
 
@@ -151,11 +152,13 @@ def _detail_from_job_details(jd: dict, soup: BeautifulSoup | None, url: str, now
     shown = clean_text(sal.get("displaySalary")) or ""
     lo, hi, per = parse_salary(shown)
     if (lo is not None or hi is not None) and per is None:
-        per = {"per annum": "year", "per day": "day", "per hour": "hour"}.get(((sal.get("type") or {}).get("name") or "").lower())
+        unit = ((sal.get("type") or {}).get("name") or "").lower()
+        per = {"per annum": "year", "per day": "day", "per hour": "hour"}.get(unit)
     loc = jd.get("jobLocation") or {}
     contract = ((jd.get("jobContractType") or {}).get("name") or "")
     hours = jd.get("jobEmploymentHours") or {}
-    hours_text = " ".join(t for t, on in (("full-time", hours.get("isFullTime")), ("part-time", hours.get("isPartTime"))) if on)
+    hours_text = " ".join(t for t, on in (("full-time", hours.get("isFullTime")),
+                                          ("part-time", hours.get("isPartTime"))) if on)
     owner = jd.get("jobOwner") or {}
     if soup is not None:
         meta_root = soup.select_one('[data-qa="job-details-header"] [data-qa="job-metadata"], [data-qa="job-metadata"]')

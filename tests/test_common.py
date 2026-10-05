@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from crawler.parse.common import (
@@ -9,7 +9,7 @@ from crawler.parse.common import (
     parse_salary,
 )
 
-NOW = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
 
 
 def test_salary_range_per_annum():
@@ -33,8 +33,8 @@ def test_salary_slash_units():
 
 
 def test_posted_day_month_without_year():
-    assert parse_posted_at("3 September by Orona Limited", NOW) == datetime(2026, 9, 3, tzinfo=timezone.utc)
-    assert parse_posted_at("28 December", NOW) == datetime(2025, 12, 28, tzinfo=timezone.utc)
+    assert parse_posted_at("3 September by Orona Limited", NOW) == datetime(2026, 9, 3, tzinfo=UTC)
+    assert parse_posted_at("28 December", NOW) == datetime(2025, 12, 28, tzinfo=UTC)
     assert parse_posted_at("1 hr ago by Appcast", NOW) == NOW - timedelta(hours=1)
 
 
@@ -60,9 +60,9 @@ def test_posted_relative_forms():
 
 
 def test_posted_absolute_forms():
-    assert parse_posted_at("2026-10-01", NOW) == datetime(2026, 10, 1, tzinfo=timezone.utc)
-    assert parse_posted_at("1 October 2026", NOW) == datetime(2026, 10, 1, tzinfo=timezone.utc)
-    assert parse_posted_at("2026-10-01T09:30:00Z", NOW) == datetime(2026, 10, 1, 9, 30, tzinfo=timezone.utc)
+    assert parse_posted_at("2026-10-01", NOW) == datetime(2026, 10, 1, tzinfo=UTC)
+    assert parse_posted_at("1 October 2026", NOW) == datetime(2026, 10, 1, tzinfo=UTC)
+    assert parse_posted_at("2026-10-01T09:30:00Z", NOW) == datetime(2026, 10, 1, 9, 30, tzinfo=UTC)
     assert parse_posted_at("New", NOW) is None  # no substring guessing
 
 

@@ -81,10 +81,12 @@ def crawl(ctx: Ctx) -> None:
         _fetch_descriptions(ctx, due, pool)
     for jk in expired:
         jid = f"indeed:{jk}"
-        if ctx.store.get(jid) is not None and ctx.store.mark_removed(ctx.run_id, jid, ctx.now, "indeed search card: expired flag"):
+        evidence = "indeed search card: expired flag"
+        if ctx.store.get(jid) is not None and ctx.store.mark_removed(ctx.run_id, jid, ctx.now, evidence):
             ctx.stats["removed"] += 1
-    ctx.log(f"done: {ctx.stats['list_pages']} searches, {ctx.stats['cards']} cards, {ctx.stats['details']} descriptions, "
-            f"{ctx.stats['removed']} removed, events {ctx.stats['events']}")
+    st = ctx.stats
+    ctx.log(f"done: {st['list_pages']} searches, {st['cards']} cards, {st['details']} descriptions, "
+            f"{st['removed']} removed, events {st['events']}")
 
 
 def _fetch_descriptions(ctx: Ctx, due: dict[str, dict], pool: ThreadPoolExecutor, full_only: bool = False) -> None:
@@ -116,7 +118,7 @@ def _fetch_descriptions(ctx: Ctx, due: dict[str, dict], pool: ThreadPoolExecutor
                 if job.get("work_type") is None and footer.get("work_type"):
                     job["work_type"] = footer["work_type"]
                 if job.get("salary_min") is None and job.get("salary_max") is None and "salary_min" in footer:
-                    job.update(salary_min=footer["salary_min"], salary_max=footer["salary_max"], salary_period=footer["salary_period"])
+                    job.update({k: footer[k] for k in ("salary_min", "salary_max", "salary_period")})
                 store_full(ctx, job)
             elif card:
                 ctx.stats["desc_missing"] = ctx.stats.get("desc_missing", 0) + 1

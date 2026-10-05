@@ -6,7 +6,7 @@ import json
 import re
 import threading
 from collections.abc import Iterable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -120,7 +120,7 @@ def _norm_value(v: Any) -> str:
     if v is None:
         return ""
     if isinstance(v, datetime):
-        return v.astimezone(timezone.utc).strftime("%Y-%m-%d")
+        return v.astimezone(UTC).strftime("%Y-%m-%d")
     if isinstance(v, float) and v.is_integer():
         v = int(v)
     return _WS.sub(" ", str(v)).strip().lower()
@@ -152,7 +152,8 @@ class Store:
 
     def reset_for_tests(self) -> None:
         with self.conn.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS job_events, requests, crawl_runs, query_state, dedupe_links, jobs CASCADE")
+            cur.execute("DROP TABLE IF EXISTS job_events, requests, crawl_runs, query_state, dedupe_links, jobs "
+                        "CASCADE")
         self.conn.commit()
         self.migrate()
 
@@ -223,7 +224,8 @@ class Store:
     def rows_needing_embedding(self, limit: int) -> list[dict]:
         with self.conn.cursor() as cur:
             cur.execute("""SELECT id, title, company, location, description FROM jobs
-                           WHERE embedding IS NULL AND description IS NOT NULL AND removed_at IS NULL LIMIT %s""", (limit,))
+                           WHERE embedding IS NULL AND description IS NOT NULL AND removed_at IS NULL
+                           LIMIT %s""", (limit,))
             return cur.fetchall()
 
     def set_embeddings(self, pairs: list[tuple[list[float], str]]) -> None:
@@ -241,7 +243,7 @@ class Store:
         with self.conn.cursor() as cur:
             cur.execute("SELECT query, last_run_at, last_new, zero_streak FROM query_state WHERE source=%s", (source,))
             seen = {r["query"]: r for r in cur.fetchall()}
-        epoch = datetime.min.replace(tzinfo=timezone.utc)
+        epoch = datetime.min.replace(tzinfo=UTC)
         pos = {q: i for i, q in enumerate(queries)}
 
         def due(q):
@@ -258,7 +260,7 @@ class Store:
         hot.sort(key=lambda q: (-(seen[q]["last_new"] or 0), pos[q]))
         hot_set = set(hot)
         rest = [q for q in ordered if q not in hot_set]
-        mixed = [q for pair in zip(hot, rest) for q in pair]
+        mixed = [q for pair in zip(hot, rest, strict=False) for q in pair]
         n = min(len(hot), len(rest))
         return mixed + hot[n:] + rest[n:]
 
@@ -279,8 +281,8 @@ class Store:
 
     def touched_ids(self, run_id: int) -> set[str]:
         with self.conn.cursor() as cur:
-            cur.execute("SELECT DISTINCT job_id FROM job_events WHERE run_id=%s AND event IN ('new','changed','reappeared')",
-                        (run_id,))
+            cur.execute("SELECT DISTINCT job_id FROM job_events "
+                        "WHERE run_id=%s AND event IN ('new','changed','reappeared')", (run_id,))
             return {r["job_id"] for r in cur.fetchall()}
 
     def observe(self, run_id: int, job: dict, now: datetime, *, full: bool) -> str:
@@ -389,7 +391,8 @@ class Store:
             if row is None:
                 self.conn.commit()
                 return None
-            cur.execute("UPDATE jobs SET last_seen_at=%s, removed_at=NULL, removal_evidence=NULL WHERE id=%s", (now, jid))
+            cur.execute("UPDATE jobs SET last_seen_at=%s, removed_at=NULL, removal_evidence=NULL WHERE id=%s",
+                        (now, jid))
             event = "reappeared" if row["removed_at"] is not None else "seen"
             if event == "reappeared":
                 self._event(cur, run_id, jid, now, event, None)
@@ -416,7 +419,8 @@ class Store:
                 """INSERT INTO dedupe_links (a, b, sim, title_sim, rule, run_id, ts) VALUES (%s,%s,%s,%s,%s,%s,%s)
                    ON CONFLICT (a, b) DO UPDATE SET sim=EXCLUDED.sim, title_sim=EXCLUDED.title_sim, rule=EXCLUDED.rule,
                        run_id=EXCLUDED.run_id, ts=EXCLUDED.ts""",
-                [(min(k["a"], k["b"]), max(k["a"], k["b"]), k["sim"], k["title_sim"], k["rule"], run_id, now) for k in links])
+                [(min(k["a"], k["b"]), max(k["a"], k["b"]), k["sim"], k["title_sim"], k["rule"], run_id, now)
+                 for k in links])
         self.conn.commit()
 
     def iter_links(self):
@@ -444,7 +448,8 @@ class Store:
 
     def run_counts(self, run_id: int) -> dict:
         with self.conn.cursor() as cur:
-            cur.execute("SELECT event, COUNT(DISTINCT job_id) AS n FROM job_events WHERE run_id=%s GROUP BY event", (run_id,))
+            cur.execute("SELECT event, COUNT(DISTINCT job_id) AS n FROM job_events WHERE run_id=%s GROUP BY event",
+                        (run_id,))
             ev = {r["event"]: r["n"] for r in cur.fetchall()}
             cur.execute("SELECT source, COUNT(*) AS n FROM jobs WHERE removed_at IS NULL GROUP BY source")
             by_source = {r["source"]: r["n"] for r in cur.fetchall()}
@@ -502,7 +507,7 @@ def dumps(obj: Any) -> str:
 
 def _json_default(o):
     if isinstance(o, datetime):
-        return o.astimezone(timezone.utc).isoformat()
+        return o.astimezone(UTC).isoformat()
     if hasattr(o, "__float__"):
         f = float(o)
         return int(f) if f.is_integer() else f

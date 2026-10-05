@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from curl_cffi import CurlInfo, CurlOpt
 from curl_cffi import requests as cffi_requests
@@ -33,7 +33,8 @@ TITLE_MARKERS = [
 ]
 WIDGET_MARKERS = [
     ("cf_challenge", CF_CHALLENGE),
-    ("captcha", re.compile(r"class=[\"'][^\"']*\b(?:g-recaptcha|h-captcha)\b|captcha-delivery\.com|hcaptcha\.com/1/api", re.I)),
+    ("captcha", re.compile(r"class=[\"'][^\"']*\b(?:g-recaptcha|h-captcha)\b"
+                           r"|captcha-delivery\.com|hcaptcha\.com/1/api", re.I)),
 ]
 INTERSTITIAL_MAX = 60_000
 _TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
@@ -61,7 +62,7 @@ class Wire:
     """Bytes for the current transfer from libcurl's debug callback: request and response headers, the compressed
     body and TLS handshake records. Conservative: headers are counted decoded, while HTTP/2 sends them compressed,
     so real tunnel bytes measured 77-100% of this. Reset before each request."""
-    COUNTED = {1, 2, 3, 4, 5, 6}
+    COUNTED = frozenset({1, 2, 3, 4, 5, 6})
 
     def __init__(self):
         self.n = 0
@@ -203,7 +204,8 @@ class Fetcher:
             for name, rx in WIDGET_MARKERS:
                 if rx.search(text):
                     return "blocked", name
-        if final_url and re.search(r"linkedin\.com/(authwall|login|checkpoint)|indeed\.com/auth|secure\.indeed\.com", final_url):
+        if final_url and re.search(r"linkedin\.com/(authwall|login|checkpoint)|indeed\.com/auth|secure\.indeed\.com",
+                                   final_url):
             return "blocked", "login_wall_redirect"
         if not text or len(text) < 200:
             return "empty", None
@@ -255,10 +257,10 @@ class Fetcher:
                 outcome = "ok"
             if err:
                 outcome, reason = "error", _error_class(err)
-            self._log({"run_id": self.run_id, "ts": datetime.now(timezone.utc), "source": self.source, "kind": kind,
-                       "url": url, "attempt": attempt, "session_tag": f"{profile}:{tag}" if tag else profile, "status": status,
-                       "bytes": nbytes, "latency_ms": latency, "outcome": outcome, "block_reason": reason,
-                       "error": err})
+            self._log({"run_id": self.run_id, "ts": datetime.now(UTC), "source": self.source, "kind": kind,
+                       "url": url, "attempt": attempt, "session_tag": f"{profile}:{tag}" if tag else profile,
+                       "status": status, "bytes": nbytes, "latency_ms": latency, "outcome": outcome,
+                       "block_reason": reason, "error": err})
             last = Response(url, status, text, nbytes, latency, outcome, reason, err, final_url, hdr)
             paused = self.breaker.record(outcome == "blocked")
             if paused:
@@ -271,7 +273,8 @@ class Fetcher:
             rate_signal = outcome == "blocked" or (err and re.search(r"ssl|eof|reset|timeout|timed out", err, re.I))
             if (outcome == "blocked" or err) and self.sticky_n > 0:
                 self._drop_thread_session()
-            fresh_ip = self.proxy is not None and (self.sticky_n == 0 or bool(err) or getattr(self._tl, "count", 0) <= 1)
+            first_of_session = getattr(self._tl, "count", 0) <= 1
+            fresh_ip = self.proxy is not None and (self.sticky_n == 0 or bool(err) or first_of_session)
             base = (3.0 if fresh_ip else 20.0) if rate_signal else 5.0
             time.sleep(base * (2 ** (attempt - 1)) * random.uniform(0.8, 1.2))
         return last  # type: ignore[return-value]
@@ -297,7 +300,7 @@ def _wire_bytes(session, r) -> int:
     ratio for the declared encoding; plus ~1 KB of headers both ways."""
     try:
         c = session.curl
-        n = int(c.getinfo(CurlInfo.SIZE_DOWNLOAD_T)) + int(c.getinfo(CurlInfo.HEADER_SIZE)) + int(c.getinfo(CurlInfo.REQUEST_SIZE))
+        n = sum(int(c.getinfo(i)) for i in (CurlInfo.SIZE_DOWNLOAD_T, CurlInfo.HEADER_SIZE, CurlInfo.REQUEST_SIZE))
         if n > 0:
             return n
     except Exception:  # noqa: BLE001

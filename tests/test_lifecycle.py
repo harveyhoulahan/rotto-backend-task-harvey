@@ -1,5 +1,4 @@
 """Fixture runner in Rotto's format: committed fixtures pass and the checker catches what it should."""
-import copy
 import glob
 import json
 
@@ -31,7 +30,8 @@ def test_committed_fixtures_pass(path):
 
 
 def _variant(tmp_path, change):
-    fx = copy.deepcopy(json.load(open(PUBLIC)))
+    with open(PUBLIC) as fh:
+        fx = json.load(fh)
     change(fx["runs"])
     p = tmp_path / "variant.json"
     p.write_text(json.dumps(fx))
