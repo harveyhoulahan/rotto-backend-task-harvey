@@ -34,13 +34,16 @@ def norm(v):
 
 
 def indeed_live(f: Fetcher, r: dict, now: datetime) -> dict:
-    """Indeed job pages are login-gated for scripts, so find the job's card again with a search for its title (then
-    title and company, then title anywhere) and combine it with its description exactly as the crawler does."""
-    tries = [(r["title"], r.get("location") or ""), (f"{r['title']} {r.get('company') or ''}", r.get("location") or ""),
-             (r["title"], "")]
+    """Indeed job pages are login-gated for scripts, so find the job's card again (logged out, a search shows 15
+    jobs: try its title by relevance and by date, title and company, the company's newest, then the title anywhere)
+    and combine it with its description exactly as the crawler does."""
+    loc, company = r.get("location") or "", r.get("company") or ""
+    tries = [({"q": r["title"], "l": loc}), ({"q": r["title"], "l": loc, "sort": "date"}),
+             ({"q": f"{r['title']} {company}", "l": loc}), ({"q": company, "l": loc, "sort": "date"}),
+             ({"q": r["title"]})]
     card = None
-    for q, loc in tries:
-        resp = f.get(f"{indeed.BASE}/jobs?" + urlencode({"q": q, "l": loc}), kind="audit")
+    for params in tries:
+        resp = f.get(f"{indeed.BASE}/jobs?" + urlencode(params), kind="audit")
         if resp.ok:
             cards = indeed.parse_search(resp.text, now)
             card = next((c for c in cards if c["source_job_id"] == r["source_job_id"]), None)
