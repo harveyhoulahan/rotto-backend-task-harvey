@@ -16,8 +16,10 @@ Each run rewrites `output/jobs.jsonl` (every row, removed included) and `output/
 
 - **Layers.** `crawler/http.py` fetches, `crawler/parse/` parses, `crawler/db.py` writes. `crawler/sources/` holds
   each board's strategy around one loop: re-check stale rows, list pages, reconcile cards, fetch due details.
-- **Queries.** Towns, city districts, keywords and Reed's search sitemap, least-recently-run first. A query is swept
-  fully on its first run; later runs stop at the first page with nothing new.
+- **Queries.** Towns, city districts, keywords and Reed's search sitemap. LinkedIn searches run over 30 days, then 7
+  as a freshness revisit; each Indeed search has a date view and a relevance view, since logged out each shows 15
+  jobs. Untried searches go first, and on Indeed they alternate with revisits of searches that keep producing. A first
+  sweep ends after pages with nothing new (5 on LinkedIn, 2 on Reed); a revisit stops at the first such page.
 - **Reconciliation.** New: insert. Seen: advance `last_seen_at`. Changed: update fields and `content_hash`.
   Reappeared: clear `removed_at`, keep `first_seen_at`. A new job whose detail fetch fails gets no row until it succeeds.
 - **Refresh.** Details are fetched when a job is new, its card changed, its last detail is over
@@ -43,7 +45,9 @@ Each run rewrites `output/jobs.jsonl` (every row, removed included) and `output/
   for the page, identical fields on 24 of 24 jobs), with the page as fallback; search asks for 500 cards a page.
   Together they took Reed from 7.7k to about 150k new jobs per GB.
 - **Detection.** Blocks are read from page titles and challenge widgets only; "reCAPTCHA" quoted in an advert once
-  caused false blocks. A transport error retries on a new IP.
+  caused false blocks. A transport error retries on a new IP. If half a board's last 30 requests were blocked it
+  pauses 90 s, doubling to 10 min: when the proxy's IPs are refused wholesale (seen twice, 93% of fresh Indeed IPs
+  for a few minutes), retrying only adds blocks.
 - **Not used.** Indeed's internal GraphQL API, accounts, CAPTCHA services, other proxies.
 
 | Per 1,000 pages, at $8/GB | MB | USD |
@@ -57,9 +61,9 @@ Each run rewrites `output/jobs.jsonl` (every row, removed included) and `output/
 
 | | |
 |---|---|
-| Block rate | 3 of 54,798 attempts in the last three runs; 5 URLs lost after retries |
-| New jobs per GB | about 90k (Reed ~150k, LinkedIn ~37k, Indeed ~22k) |
-| Field accuracy | 195 of 196 sampled rows match the live board field by field (`make audit`; Indeed via its search cards) |
+| Block rate | 0.45% of attempts over the last ten runs, including two proxy-pool episodes; 71 URLs lost |
+| New jobs per GB | 36k across 258k new jobs (Reed ~150k while unexplored; LinkedIn ~50k, Indeed ~20k at the end) |
+| Field accuracy | 265 of 267 sampled rows match the live board field by field (`make audit`; Indeed via its search cards) |
 | Dedupe, cross-board | same employer: precision 1.00, recall 0.98; different names: 0.89 / ~1.0 |
 | Dedupe, random links | 82.5% strict, 93% lenient |
 
