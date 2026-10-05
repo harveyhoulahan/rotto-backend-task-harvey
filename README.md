@@ -11,6 +11,7 @@ FIXTURE_PATH=/path/to/file.json make test
 
 Proxy: `PROXY_URL`, or `PROXY_HOST` (host, `host:port` or URL) plus `PROXY_USERNAME` / `PROXY_PASSWORD`.
 Each run rewrites `output/jobs.jsonl` (every row, removed included) and `output/report.json`.
+The final export is committed as `output/jobs.jsonl.gz` through Git LFS (`gunzip -k` it to get `jobs.jsonl`).
 
 ## How it works
 

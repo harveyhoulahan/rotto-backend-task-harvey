@@ -11,3 +11,4 @@ output/*.tmp
 logs/
 analysis/
 data/
+output/jobs.jsonl

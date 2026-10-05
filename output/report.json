@@ -1,72 +1,110 @@
 {
-  "started_at": "2026-10-03T05:46:41.517449+00:00",
-  "finished_at": "2026-10-03T06:35:03.504566+00:00",
-  "requests_total": 6253,
-  "requests_blocked": 12,
+  "started_at": "2026-10-05T12:59:29.666702+00:00",
+  "finished_at": "2026-10-05T13:50:56.450415+00:00",
+  "requests_total": 7339,
+  "requests_blocked": 4,
+  "requests_failed": 300,
   "requests_by_status": {
-    "200": 6234,
-    "403": 11,
-    "429": 1,
-    "error": 7
+    "200": 6229,
+    "401": 1,
+    "403": 3,
+    "404": 208,
+    "502": 1,
+    "error": 897
   },
   "jobs_by_source": {
-    "linkedin": 6029,
-    "reed": 3669,
-    "indeed": 11775
+    "indeed": 62104,
+    "linkedin": 173165,
+    "reed": 95445
   },
-  "duplicates_linked": 1260,
-  "jobs_new": 6875,
-  "jobs_removed": 0,
-  "jobs_changed": 812,
-  "estimated_cost_usd": 1.4219,
-  "proxy_gb": 0.1777,
+  "duplicates_linked": 53129,
+  "jobs_new": 3826,
+  "jobs_removed": 85,
+  "jobs_changed": 209,
+  "estimated_cost_usd": 1.4306,
+  "proxy_gb": 0.1788,
   "proxy_usd_per_gb_assumed": 8.0,
-  "distinct_canonical_jobs": 20213,
+  "distinct_canonical_jobs": 277585,
   "jobs_reappeared": 0,
-  "rows_exported": 21473,
-  "status": "stopped: reed byte budget, linkedin detail cap, indeed byte budget",
+  "rows_exported": 331657,
+  "status": "stopped: time budget",
   "sources": {
+    "shares": {
+      "reed": 0.1447,
+      "linkedin": 0.5202,
+      "indeed": 0.3351
+    },
+    "budget_mb": 224.9,
     "reed": {
-      "list_pages": 44,
-      "cards": 1140,
-      "details": 1026,
-      "removed": 0,
-      "skipped_non_uk": 0,
+      "list_pages": 299,
+      "cards": 3547,
+      "details": 69,
+      "removed": 62,
+      "skipped_non_uk": 32,
       "events": {
-        "changed": 1030,
-        "seen": 586,
-        "new": 265
+        "seen": 3479,
+        "new": 36,
+        "changed": 1
       },
-      "stop_reason": "byte budget"
+      "stop_reason": "byte budget",
+      "non_uk_samples": [
+        "Spain",
+        "Bergamo, Lombardy",
+        "Chon Buri",
+        "Dublin, County Dublin",
+        "Bergamo, Lombardy",
+        "Spain",
+        "Cairo, Al Qāhirah",
+        "Malaga, Andalusia",
+        "Madrid",
+        "Spain",
+        "Chon Buri",
+        "Spain",
+        "Dublin, County Dublin",
+        "Spain",
+        "Dublin, County Dublin",
+        "Spain",
+        "Spain",
+        "Spain",
+        "Dublin, County Dublin",
+        "Dublin, County Dublin",
+        "Spain",
+        "Spain",
+        "Spain",
+        "Dublin, County Dublin",
+        "Dublin, County Dublin"
+      ]
     },
     "linkedin": {
-      "list_pages": 447,
-      "cards": 4436,
-      "details": 4005,
-      "removed": 0,
-      "skipped_non_uk": 1,
+      "list_pages": 2113,
+      "cards": 19960,
+      "details": 2650,
+      "removed": 23,
+      "skipped_non_uk": 3,
       "events": {
-        "seen": 881,
-        "new": 3669,
-        "changed": 213
+        "seen": 17810,
+        "changed": 188,
+        "new": 2292
       },
-      "stop_reason": "detail cap",
+      "stop_reason": "time budget",
       "non_uk_samples": [
-        "Greater Bournemouth Area"
+        "Worcester, MA",
+        "Worcester, MA",
+        "Hong Kong SAR"
       ]
     },
     "indeed": {
-      "list_pages": 469,
-      "cards": 6137,
-      "details": 3531,
+      "list_pages": 528,
+      "cards": 7412,
+      "details": 1514,
       "removed": 0,
       "skipped_non_uk": 0,
       "events": {
-        "seen": 3002,
-        "changed": 70,
-        "new": 2941
+        "seen": 5817,
+        "changed": 20,
+        "new": 1498
       },
-      "stop_reason": "byte budget"
+      "stop_reason": null
     }
   }
 }
